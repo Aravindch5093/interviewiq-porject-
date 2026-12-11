@@ -56,3 +56,4 @@ appium-mobile-tests/reports/screenshots/
 
 # Office temporary lock files
 ~$*
+ci-logs/

@@ -1,0 +1,92 @@
+name: InterviewIQ 300-Test QA & Baseline Load Suite
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  qa-300-tests:
+    name: Run 300 Live Tests & Publish Report
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Python backend test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install fastapi==0.104.1 uvicorn==0.24.0 pydantic==2.5.0 sqlalchemy==2.0.23 passlib==1.7.4 python-dotenv==1.0.1 python-multipart==0.0.6 PyPDF2==3.0.1 numpy==1.26.3
+
+      - name: Run 257 Backend Unit, Validation & Functional Tests
+        run: |
+          mkdir -p ci-logs
+          set -o pipefail
+          python -W ignore -m unittest backend.test_backend -v 2>&1 | tee ci-logs/backend.log
+
+      - name: Run 30 Flutter UI/UX & Widget Tests
+        run: |
+          mkdir -p ci-logs
+          set -o pipefail
+          flutter pub get
+          flutter test --no-pub --suppress-analytics test/widget_test.dart test/ui_ux_test.dart 2>&1 | tee ci-logs/flutter.log
+
+      - name: Build Flutter Web for Selenium E2E
+        run: flutter build web --no-pub
+
+      - name: Install Selenium Web E2E dependencies
+        working-directory: selenium-web-tests
+        run: npm install --ignore-scripts
+
+      - name: Run 12 Selenium Web E2E Tests (Headless Chrome)
+        run: |
+          mkdir -p ci-logs
+          set -o pipefail
+          cd selenium-web-tests
+          python run_web_e2e.py 2>&1 | tee ../ci-logs/selenium.log
+
+      - name: Run Baseline / Load Test (100 Concurrent VUs · 60s)
+        run: |
+          mkdir -p ci-logs
+          set -o pipefail
+          cd load-tests
+          python run_isolated_baseline.py 2>&1 | tee ../ci-logs/load.log
+
+      - name: Generate Excel QA & Load Report (300 Tests)
+        if: always()
+        run: python generate_qa_excel_report.py
+
+      - name: Publish 300-Test Report to GitHub Job Summary
+        if: always()
+        run: python .github/scripts/publish_summary.py
+
+      - name: Upload Excel & Load Test Report Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: interviewiq-300-test-reports
+          path: |
+            InterviewIQ_300_Tests_QA_and_Load_Report*.xlsx
+            selenium-web-tests/reports/*.xlsx
+            load-tests/reports/baseline_load_report_*
+          if-no-files-found: warn
