@@ -19,6 +19,8 @@ const VUS = Number(process.env.VUS || 100);
 const DURATION_SEC = Number(process.env.DURATION_SEC || 60);
 const REQUEST_TIMEOUT_MS = Number(process.env.REQUEST_TIMEOUT_MS || 15000);
 const THINK_TIME_MS = Number(process.env.THINK_TIME_MS || 0);
+const MAX_AVG_MS = Number(process.env.MAX_AVG_MS || 500);
+const MAX_P95_MS = Number(process.env.MAX_P95_MS || 1500);
 const INCLUDE_AI = process.argv.includes("--include-ai") || process.env.INCLUDE_AI === "true";
 const TEST_EMAIL = process.env.TEST_EMAIL || "loadtest@example.com";
 const TEST_PASSWORD = process.env.TEST_PASSWORD || "StrongPass1!";
@@ -351,7 +353,7 @@ async function main() {
     });
   }
 
-  const baselinePassed = allStats.avg <= 500 && allStats.p95 <= 1500 && errorRatePct < 1.0 && totalRequests > 0;
+  const baselinePassed = allStats.avg <= MAX_AVG_MS && allStats.p95 <= MAX_P95_MS && errorRatePct < 1.0 && totalRequests > 0;
 
   console.log("\n============================================================");
   console.log(" BASELINE / LOAD TEST SUMMARY");

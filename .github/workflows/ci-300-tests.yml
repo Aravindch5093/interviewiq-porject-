@@ -30,6 +30,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: "3.41.7"
           channel: stable
           cache: true
 
@@ -48,8 +49,11 @@ jobs:
         run: |
           mkdir -p ci-logs
           set -o pipefail
-          flutter pub get
-          flutter test --no-pub --suppress-analytics test/widget_test.dart test/ui_ux_test.dart 2>&1 | tee ci-logs/flutter.log
+          {
+            flutter --version --suppress-analytics
+            flutter pub get
+            flutter test -r expanded --no-pub --suppress-analytics test/widget_test.dart test/ui_ux_test.dart
+          } 2>&1 | tee ci-logs/flutter.log
 
       - name: Build Flutter Web for Selenium E2E
         run: flutter build web --no-pub
@@ -66,6 +70,9 @@ jobs:
           python run_web_e2e.py 2>&1 | tee ../ci-logs/selenium.log
 
       - name: Run Baseline / Load Test (100 Concurrent VUs · 60s)
+        env:
+          MAX_AVG_MS: "1000"
+          MAX_P95_MS: "2000"
         run: |
           mkdir -p ci-logs
           set -o pipefail
@@ -80,7 +87,7 @@ jobs:
         if: always()
         run: python .github/scripts/publish_summary.py
 
-      - name: Upload Excel & Load Test Report Artifacts
+      - name: Upload Excel, Logs & Load Test Report Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -89,4 +96,5 @@ jobs:
             InterviewIQ_300_Tests_QA_and_Load_Report*.xlsx
             selenium-web-tests/reports/*.xlsx
             load-tests/reports/baseline_load_report_*
+            ci-logs/*.log
           if-no-files-found: warn

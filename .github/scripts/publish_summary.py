@@ -49,12 +49,21 @@ def parse_flutter_counts(log_path: str) -> tuple[int, int]:
         return 0, 0
     with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
         text = f.read()
-    m_all = re.findall(r"\+(\d+)(?:\s+-(\d+))?:", text)
+    # Match both expanded/compact flutter test output (+30 or +29 -1)
+    m_all = re.findall(r"\+(\d+)(?:\s+-(\d+))?(?:\s*:|\s+All tests passed)", text)
     if not m_all:
         return 0, 0
     passed = int(m_all[-1][0])
     failed = int(m_all[-1][1] or 0)
     return passed + failed, passed
+
+
+def tail_log(log_path: str, max_lines: int = 40) -> list[str]:
+    if not os.path.exists(log_path):
+        return ["(log file not generated)"]
+    with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
+        lines = f.read().splitlines()
+    return lines[-max_lines:] if lines else ["(empty log)"]
 
 
 def parse_selenium_results(log_path: str) -> tuple[int, int, list[str]]:
@@ -131,6 +140,27 @@ def main() -> None:
         "_Job summary generated at run-time from live CI test execution._",
         "",
     ]
+
+    if ui_tot == 0 or ui_pass < ui_tot:
+        lines.extend([
+            "<details><summary>Flutter Test Log Tail (Diagnostic)</summary>",
+            "",
+            "```text",
+            *tail_log(os.path.join(logs_dir, "flutter.log")),
+            "```",
+            "</details>",
+            "",
+        ])
+    if sel_tot == 0 or sel_pass < sel_tot:
+        lines.extend([
+            "<details><summary>Selenium Test Log Tail (Diagnostic)</summary>",
+            "",
+            "```text",
+            *tail_log(os.path.join(logs_dir, "selenium.log")),
+            "```",
+            "</details>",
+            "",
+        ])
 
     md = "\n".join(lines)
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
