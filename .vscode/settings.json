@@ -1,0 +1,7 @@
+{
+    "cmake.sourceDirectory": "C:/Users/Aravind/interviewiq/linux",
+    "python.defaultInterpreterPath": "C:/Users/acer/AppData/Local/Programs/Python/Python312/python.exe",
+    "python.analysis.extraPaths": [
+        "C:/Users/acer/AppData/Local/Programs/Python/Python312/Lib/site-packages"
+    ]
+}

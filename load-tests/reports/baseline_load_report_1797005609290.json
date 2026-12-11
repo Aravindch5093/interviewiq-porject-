@@ -1,0 +1,91 @@
+{
+  "timestamp": "2026-12-11T16:13:29.290Z",
+  "targetUrl": "http://127.0.0.1:8765",
+  "virtualUsers": 100,
+  "durationSeconds": 61.65,
+  "totalRequests": 6093,
+  "successfulRequests": 6093,
+  "failedRequests": 0,
+  "errorRatePct": 0,
+  "rps": 98.83,
+  "responseTimeMs": {
+    "average": 998.51,
+    "min": 100.59,
+    "max": 7697.59,
+    "p50": 835.2,
+    "p90": 1828.93,
+    "p95": 2165.23,
+    "p99": 3647.58
+  },
+  "statusCounts": {
+    "200": 6093
+  },
+  "endpointSummary": [
+    {
+      "endpoint": "POST /calculate-job-match",
+      "requests": 2196,
+      "rps": 35.62,
+      "failures": 0,
+      "errorRatePct": 0,
+      "avgMs": 605.48,
+      "minMs": 100.59,
+      "maxMs": 3276.11,
+      "p50Ms": 541.37,
+      "p95Ms": 1128.91,
+      "p99Ms": 1572.29
+    },
+    {
+      "endpoint": "GET /resume-history",
+      "requests": 861,
+      "rps": 13.97,
+      "failures": 0,
+      "errorRatePct": 0,
+      "avgMs": 1051.12,
+      "minMs": 137.09,
+      "maxMs": 5045.03,
+      "p50Ms": 979.87,
+      "p95Ms": 1985.85,
+      "p99Ms": 3518.37
+    },
+    {
+      "endpoint": "POST /login",
+      "requests": 620,
+      "rps": 10.06,
+      "failures": 0,
+      "errorRatePct": 0,
+      "avgMs": 1063.08,
+      "minMs": 205.44,
+      "maxMs": 4266.87,
+      "p50Ms": 951.57,
+      "p95Ms": 2055.86,
+      "p99Ms": 3507.56
+    },
+    {
+      "endpoint": "POST /save-history",
+      "requests": 625,
+      "rps": 10.14,
+      "failures": 0,
+      "errorRatePct": 0,
+      "avgMs": 1406.52,
+      "minMs": 202.02,
+      "maxMs": 7697.59,
+      "p50Ms": 1155.73,
+      "p95Ms": 3519.41,
+      "p99Ms": 4863.05
+    },
+    {
+      "endpoint": "GET /history",
+      "requests": 1791,
+      "rps": 29.05,
+      "failures": 0,
+      "errorRatePct": 0,
+      "avgMs": 1290.4,
+      "minMs": 170.3,
+      "maxMs": 5426.52,
+      "p50Ms": 1175.57,
+      "p95Ms": 2407.71,
+      "p99Ms": 3749.63
+    }
+  ],
+  "baselineVerdict": "FAIL"
+}

@@ -1,0 +1,15 @@
+{
+  "name": "interviewiq-selenium-web-tests",
+  "version": "1.0.0",
+  "description": "End-to-End Selenium WebDriver test suite with Excel analysis report generation for InterviewIQ Web",
+  "main": "src/e2e.test.js",
+  "scripts": {
+    "test": "node src/e2e.test.js",
+    "test:headless": "node src/e2e.test.js --headless"
+  },
+  "dependencies": {
+    "chromedriver": "^131.0.0",
+    "exceljs": "^4.4.0",
+    "selenium-webdriver": "^4.27.0"
+  }
+}

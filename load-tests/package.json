@@ -1,0 +1,10 @@
+{
+  "name": "interviewiq-load-tests",
+  "version": "1.0.0",
+  "description": "Baseline and load testing suite (100 virtual users for 60s) for InterviewIQ FastAPI backend",
+  "main": "load_test.js",
+  "scripts": {
+    "test": "node load_test.js",
+    "test:ai": "node load_test.js --include-ai"
+  }
+}

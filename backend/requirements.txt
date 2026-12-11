@@ -1,0 +1,16 @@
+fastapi==0.104.1
+uvicorn==0.24.0
+pydantic==2.5.0
+sqlalchemy==2.0.23
+passlib==1.7.4
+python-dotenv==1.0.1
+PyPDF2==3.0.1
+ollama==0.1.0
+librosa==0.10.0
+numpy==1.26.3
+faster-whisper==1.0.3
+python-multipart==0.0.6
+python-docx==0.8.11
+odfpy==1.4.1
+Pillow==9.5.0
+easyocr==1.7.0
