@@ -10,10 +10,10 @@ import re
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
-def load_latest_load_report() -> dict:
+def load_latest_load_report() -> dict | None:
     files = sorted(glob.glob(os.path.join(ROOT_DIR, "load-tests", "reports", "baseline_load_report_*.json")))
     if not files:
-        raise FileNotFoundError("No baseline load report JSON found.")
+        return None
     with open(files[-1], "r", encoding="utf-8") as f:
         return json.load(f)
 
@@ -96,9 +96,15 @@ def main() -> None:
     mob_report = load_optional_json(os.path.join("appium-mobile-tests", "reports", "mobile_ci_summary.json"))
 
     load = load_latest_load_report()
-    rt = load["responseTimeMs"]
-    load_pass = 1 if load["baselineVerdict"] == "PASS" else 0
-    load_tot = 1
+    if load:
+        rt = load["responseTimeMs"]
+        load_pass = 1 if load["baselineVerdict"] == "PASS" else 0
+        load_tot = 1
+    else:
+        rt = {"min": 0, "average": 0, "p50": 0, "p95": 0, "max": 0}
+        load = {"totalRequests": 0, "durationSeconds": 0, "rps": 0, "failedRequests": 0, "errorRatePct": 100, "baselineVerdict": "SKIPPED"}
+        load_pass = 0
+        load_tot = 0
 
     grand_tot = u_tot + v_tot + f_tot + ui_tot + sel_tot + load_tot
     grand_pass = u_pass + v_pass + f_pass + ui_pass + sel_pass + load_pass

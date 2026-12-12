@@ -21,10 +21,14 @@ async function main() {
     return;
   }
 
-  console.log("[Tunnel] Starting Cloudflare Quick Tunnel (HTTPS for iPhone & Android)...");
-  const tunnelProc = spawn(cloudflaredBin, ["tunnel", "--url", `http://127.0.0.1:${PORT}`], {
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  console.log("[Tunnel] Starting Cloudflare Quick Tunnel (HTTPS over HTTP/2 for iPhone & Android)...");
+  const tunnelProc = spawn(
+    cloudflaredBin,
+    ["tunnel", "--protocol", "http2", "--url", `http://127.0.0.1:${PORT}`],
+    {
+      stdio: ["ignore", "pipe", "pipe"],
+    }
+  );
 
   let qrCreated = false;
   const handleOutput = async (chunk) => {
