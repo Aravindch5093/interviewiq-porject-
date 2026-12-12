@@ -181,7 +181,7 @@ def main() -> None:
         "",
         "_Job summary generated at run-time from live CI test execution._",
         "",
-    ]
+    ])
 
     if ui_tot == 0 or ui_pass < ui_tot:
         lines.extend([
