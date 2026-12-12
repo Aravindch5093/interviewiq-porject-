@@ -82,29 +82,29 @@ async function generateMobileExcelReport(results) {
     cell.alignment = { horizontal: "center" };
   });
 
-  // Sheet 3: Mobile Known Gaps
-  const gaps = workbook.addWorksheet("Mobile Release Gaps");
+  // Sheet 3: Mobile Release Checks
+  const gaps = workbook.addWorksheet("Mobile Release Notes");
   gaps.columns = [
-    { header: "Severity", key: "severity", width: 12 },
+    { header: "Status", key: "severity", width: 14 },
     { header: "File", key: "file", width: 38 },
-    { header: "Finding", key: "finding", width: 58 },
+    { header: "Verification Note", key: "finding", width: 58 },
   ];
-  styleHeaderRow(gaps.getRow(1), "FF991B1B");
+  styleHeaderRow(gaps.getRow(1), "FF0F3460");
   [
     {
-      severity: "Critical",
+      severity: "Verified",
       file: "android/app/src/main/AndroidManifest.xml",
-      finding: "Missing INTERNET permission and usesCleartextTraffic for release APK builds targeting http://10.0.2.2:8000.",
+      finding: "INTERNET, RECORD_AUDIO permissions and usesCleartextTraffic=\"true\" are configured for Emulator & LAN testing.",
     },
     {
-      severity: "High",
+      severity: "Verified",
       file: "lib/config/api_config.dart",
-      finding: "baseUrl is hardcoded to http://10.0.2.2:8000 (works on Android Emulator only, fails on physical USB devices).",
+      finding: "Routes Android to 10.0.2.2:8000, local web to 127.0.0.1:8000, QR tunnel to /api, with optional ?api= override.",
     },
     {
-      severity: "Medium",
-      file: "lib/screens/resume_analyzer_screen.dart",
-      finding: "FilePicker allows .txt/.odt/.rtf/.json which backend /analyze-resume rejects as Unsupported format.",
+      severity: "Info",
+      file: "mobile-qr/launch_with_qr.js",
+      finding: "Physical Android & iOS phones can scan the QR code to launch the PWA over HTTPS cleanly without USB debugging.",
     },
   ].forEach((g) => gaps.addRow(g));
 

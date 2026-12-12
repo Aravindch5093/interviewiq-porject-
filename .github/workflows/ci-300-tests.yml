@@ -1,4 +1,4 @@
-name: InterviewIQ 300-Test QA & Baseline Load Suite
+name: InterviewIQ CI — 4 Test Suites, 300 QA Checks & Live Deployment
 
 on:
   push:
@@ -7,11 +7,20 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
 jobs:
   qa-300-tests:
-    name: Run 300 Live Tests & Publish Report
+    name: Run Security, Selenium, Appium Mobile, Load & 300 QA Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -22,10 +31,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -45,6 +54,12 @@ jobs:
           set -o pipefail
           python -W ignore -m unittest backend.test_backend -v 2>&1 | tee ci-logs/backend.log
 
+      - name: Run Security & Live OWASP API Probes Suite
+        run: |
+          mkdir -p ci-logs
+          set -o pipefail
+          python security-tests/run_security_suite.py 2>&1 | tee ci-logs/security.log
+
       - name: Run 30 Flutter UI/UX & Widget Tests
         run: |
           mkdir -p ci-logs
@@ -54,6 +69,17 @@ jobs:
             flutter pub get
             flutter test -r expanded --no-pub --suppress-analytics test/widget_test.dart test/ui_ux_test.dart
           } 2>&1 | tee ci-logs/flutter.log
+
+      - name: Build Android Debug APK for Mobile E2E Verification
+        run: flutter build apk --debug --no-pub
+
+      - name: Run Appium Mobile CI Verification & Generate Excel Report
+        run: |
+          mkdir -p ci-logs
+          set -o pipefail
+          cd appium-mobile-tests
+          npm install --ignore-scripts
+          npm run test:ci 2>&1 | tee ../ci-logs/appium.log
 
       - name: Build Flutter Web for Selenium E2E
         run: flutter build web --no-pub
@@ -83,18 +109,114 @@ jobs:
         if: always()
         run: python generate_qa_excel_report.py
 
-      - name: Publish 300-Test Report to GitHub Job Summary
+      - name: Publish QA, Security, Load & Deployment Summary
         if: always()
+        env:
+          DEPLOYMENT_URL: "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
         run: python .github/scripts/publish_summary.py
 
-      - name: Upload Excel, Logs & Load Test Report Artifacts
+      - name: Upload appium-test-report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appium-test-report
+          path: |
+            appium-mobile-tests/reports/*.xlsx
+            appium-mobile-tests/reports/*.json
+            ci-logs/flutter.log
+            ci-logs/appium.log
+          if-no-files-found: warn
+
+      - name: Upload load-test-report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-test-report
+          path: |
+            load-tests/reports/baseline_load_report_*
+            ci-logs/load.log
+          if-no-files-found: warn
+
+      - name: Upload security-test-report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-test-report
+          path: |
+            security-tests/reports/*
+            ci-logs/security.log
+          if-no-files-found: warn
+
+      - name: Upload selenium-test-report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selenium-test-report
+          path: |
+            selenium-web-tests/reports/*.xlsx
+            ci-logs/selenium.log
+          if-no-files-found: warn
+
+      - name: Upload Consolidated 300-Test Report Artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: interviewiq-300-test-reports
           path: |
             InterviewIQ_300_Tests_QA_and_Load_Report*.xlsx
-            selenium-web-tests/reports/*.xlsx
-            load-tests/reports/baseline_load_report_*
             ci-logs/*.log
           if-no-files-found: warn
+
+      - name: Upload Android Debug APK Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: interviewiq-android-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: warn
+
+  deploy:
+    name: Deploy Web App & Publish Live Deployment Link
+    needs: qa-300-tests
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.7"
+          channel: stable
+          cache: true
+
+      - name: Build Flutter Web for GitHub Pages
+        run: |
+          flutter pub get
+          flutter build web --no-pub --base-href "/${{ github.event.repository.name }}/"
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Write Deployment URL to Job Summary
+        if: always()
+        run: |
+          echo "## InterviewIQ Live Deployment Link" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Live Web App:** ${{ steps.deployment.outputs.page_url }}" >> "$GITHUB_STEP_SUMMARY"

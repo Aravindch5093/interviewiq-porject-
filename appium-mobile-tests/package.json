@@ -5,6 +5,7 @@
   "main": "src/mobile.e2e.js",
   "scripts": {
     "test": "node src/mobile.e2e.js",
+    "test:ci": "node src/ci_mobile_suite.js",
     "appium:server": "npx appium --port 4723"
   },
   "dependencies": {

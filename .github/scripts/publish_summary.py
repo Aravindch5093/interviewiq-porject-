@@ -79,11 +79,21 @@ def status_badge(passed: int, total: int) -> str:
     return "🟩 PASS" if total > 0 and passed == total else "🟥 FAIL"
 
 
+def load_optional_json(rel_path: str) -> dict | None:
+    full = os.path.join(ROOT_DIR, rel_path)
+    if not os.path.exists(full):
+        return None
+    with open(full, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
 def main() -> None:
     logs_dir = os.path.join(ROOT_DIR, "ci-logs")
     u_tot, u_pass, v_tot, v_pass, f_tot, f_pass = parse_backend_counts(os.path.join(logs_dir, "backend.log"))
     ui_tot, ui_pass = parse_flutter_counts(os.path.join(logs_dir, "flutter.log"))
     sel_tot, sel_pass, sel_lines = parse_selenium_results(os.path.join(logs_dir, "selenium.log"))
+    sec_report = load_optional_json(os.path.join("security-tests", "reports", "security_report.json"))
+    mob_report = load_optional_json(os.path.join("appium-mobile-tests", "reports", "mobile_ci_summary.json"))
 
     load = load_latest_load_report()
     rt = load["responseTimeMs"]
@@ -94,10 +104,27 @@ def main() -> None:
     grand_pass = u_pass + v_pass + f_pass + ui_pass + sel_pass + load_pass
     grand_fail = grand_tot - grand_pass
     pct = round((grand_pass / grand_tot) * 100) if grand_tot else 0
+    deploy_url = os.environ.get("DEPLOYMENT_URL", "").strip()
+    mob_summary = f"{mob_report['passed']}/{mob_report['total']} PASS" if mob_report else "Pending"
+    sec_summary = (
+        f"{sec_report['summary']['passed']}/{sec_report['summary']['total']} PASS"
+        if sec_report
+        else "Pending"
+    )
 
     lines = [
-        "# InterviewIQ — Automated 300-Test & Baseline Load Report",
+        "# InterviewIQ — Automated QA, Security, Load & Deployment Report",
         "",
+    ]
+    if deploy_url:
+        lines.extend([
+            "## Live Deployment Link",
+            "",
+            f"- **Web App Deployment URL:** [{deploy_url}]({deploy_url})",
+            "",
+        ])
+
+    lines.extend([
         "## Category Breakdown",
         "",
         "| Test Category | Total | Passed | Failed | Status |",
@@ -109,6 +136,15 @@ def main() -> None:
         f"| Selenium E2E Testing | {sel_tot} | {sel_pass} | {sel_tot - sel_pass} | {status_badge(sel_pass, sel_tot)} |",
         f"| Baseline / Load Testing (100 VUs · 60s) | {load_tot} | {load_pass} | {load_tot - load_pass} | {status_badge(load_pass, load_tot)} |",
         f"| **Total Live Executed** | **{grand_tot}** | **{grand_pass}** | **{grand_fail}** | **{'🟩' if grand_fail == 0 else '🟥'} {pct}% PASS** |",
+        "",
+        "## 4 Dedicated CI Artifact Suites",
+        "",
+        "| Artifact Name | Suite Scope | Result |",
+        "|---|---|---|",
+        f"| `appium-test-report` | Android APK + Appium Mobile Suite | {mob_summary} |",
+        f"| `load-test-report` | 100 Concurrent VUs · 60s Load Test | {load['rps']} req/sec · {'PASS' if load_pass else 'FAIL'} |",
+        f"| `security-test-report` | Validation + Live OWASP API Probes | {sec_summary} |",
+        f"| `selenium-test-report` | Headless Chrome Web E2E | {sel_pass}/{sel_tot} PASS |",
         "",
         "## Baseline / Load Test Telemetry (100 Concurrent VUs · 60s)",
         "",

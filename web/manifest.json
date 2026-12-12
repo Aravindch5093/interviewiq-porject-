@@ -1,11 +1,11 @@
 {
-    "name": "interviewiq",
-    "short_name": "interviewiq",
+    "name": "InterviewIQ",
+    "short_name": "InterviewIQ",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#1A1A2E",
+    "theme_color": "#0099FF",
+    "description": "InterviewIQ AI Interview & Career Preparation Coach",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
