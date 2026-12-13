@@ -84,11 +84,13 @@ async function generateQrAssets(targetUrl, lanUrl) {
   return { pngPath, svgPath, htmlPath, ascii };
 }
 
+const DEFAULT_PUBLIC_URL = "https://aravindch5093.github.io/interviewiq-porject-/";
+
 if (require.main === module) {
   const argUrl = process.argv.find((a) => a.startsWith("--url="));
   const port = Number(process.env.WEB_PORT || 8080);
   const lanUrl = `http://${getLanIPv4()}:${port}`;
-  const targetUrl = argUrl ? argUrl.slice("--url=".length) : lanUrl;
+  const targetUrl = argUrl ? argUrl.slice("--url=".length) : DEFAULT_PUBLIC_URL;
   generateQrAssets(targetUrl, lanUrl).then((res) => {
     console.log("QR Code URL:", targetUrl);
     console.log("PNG :", res.pngPath);
