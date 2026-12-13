@@ -84,7 +84,7 @@ async function generateQrAssets(targetUrl, lanUrl) {
   return { pngPath, svgPath, htmlPath, ascii };
 }
 
-const DEFAULT_PUBLIC_URL = "https://aravindch5093.github.io/interviewiq-porject-/";
+const DEFAULT_PUBLIC_URL = "https://aravindch5093.github.io/interviewiq-project-/";
 
 if (require.main === module) {
   const argUrl = process.argv.find((a) => a.startsWith("--url="));

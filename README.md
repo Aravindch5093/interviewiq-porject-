@@ -89,8 +89,8 @@ flutter run --dart-define=API_BASE_URL=https://api.yourdomain.com
 
 ### Deployment Links
 - **Live Backend API (Railway):** https://interviewiq-backend-production.up.railway.app (`GET /health`)
-- **Live Web App (GitHub Pages -> connected to Railway API):** https://aravindch5093.github.io/interviewiq-porject-/
-- **Direct Connected Link:** https://aravindch5093.github.io/interviewiq-porject-/?api=https://interviewiq-backend-production.up.railway.app
+- **Live Web App (GitHub Pages -> connected to Railway API):** https://aravindch5093.github.io/interviewiq-project-/
+- **Direct Connected Link:** https://aravindch5093.github.io/interviewiq-project-/?api=https://interviewiq-backend-production.up.railway.app
 - **Scan on iPhone & Android:** [mobile-qr/interviewiq_mobile_qr.png](mobile-qr/interviewiq_mobile_qr.png)
 
 ![InterviewIQ Mobile QR Code](mobile-qr/interviewiq_mobile_qr.png)

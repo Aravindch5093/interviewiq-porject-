@@ -259,7 +259,7 @@ def main() -> None:
         [("", 0)],
         [("Live Deployment Links", 1)],
         [("Live Backend API (Railway)", 3), ("https://interviewiq-backend-production.up.railway.app", 0), ("Health Verified (/health)", 4)],
-        [("Live Web App (GitHub Pages)", 3), ("https://aravindch5093.github.io/interviewiq-porject-/", 0), ("Flutter Web PWA", 4)],
+        [("Live Web App (GitHub Pages)", 3), ("https://aravindch5093.github.io/interviewiq-project-/", 0), ("Flutter Web PWA", 4)],
     ]
 
     # Sheet 2: Load Test Breakdown
