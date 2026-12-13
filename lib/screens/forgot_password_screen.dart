@@ -42,9 +42,17 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       final data = jsonDecode(response.body);
 
       if (response.statusCode == 200) {
-        setState(() => otpSent = true);
+        final devOtp = data["dev_otp"]?.toString();
+        setState(() {
+          otpSent = true;
+          if (devOtp != null && devOtp.isNotEmpty) {
+            otpController.text = devOtp;
+          }
+        });
         showMessage(
-          "OTP sent to your email. Please check your inbox and spam folder.",
+          devOtp != null && devOtp.isNotEmpty
+              ? "OTP ready: $devOtp (auto-filled — also sent to email)"
+              : "OTP sent to your email. Please check your inbox and spam folder.",
         );
       } else {
         showMessage(data["detail"] ?? "Could not send OTP.");

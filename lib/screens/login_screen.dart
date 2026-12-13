@@ -72,6 +72,84 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _completeLoginAndOpenDashboard(
+    Map<String, dynamic> data,
+    String email,
+    String password,
+  ) async {
+    await AuthService.saveLoginSession(
+      email: email,
+      password: password,
+      name: data["name"]?.toString() ?? "User",
+      accessToken: data["access_token"]?.toString() ?? "",
+      careerGoal: data["career_goal"]?.toString() ?? "Not set",
+      interviewLevel: data["interview_level"]?.toString() ?? "Not set",
+      practiceStreak: (data["practice_streak"] as num?)?.toInt() ?? 0,
+    );
+
+    if (!mounted) return;
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DashboardScreen(
+          onThemeChange: widget.onThemeChange ??
+              (bool value) {
+                AuthService.darkModeNotifier.value = value;
+              },
+        ),
+      ),
+    );
+  }
+
+  Future<void> demoLogin() async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      isLoading = true;
+    });
+
+    try {
+      final response = await http
+          .post(
+            Uri.parse("${ApiConfig.baseUrl}/demo-login"),
+            headers: {"Content-Type": "application/json"},
+          )
+          .timeout(const Duration(seconds: 6));
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        await _completeLoginAndOpenDashboard(
+          data,
+          data["email"]?.toString() ?? "demo@interviewiq.com",
+          "DemoUser@123",
+        );
+        return;
+      }
+    } catch (_) {
+      // Allow static web demo fallback when backend is unreachable.
+    } finally {
+      if (mounted) {
+        setState(() {
+          isLoading = false;
+        });
+      }
+    }
+
+    await _completeLoginAndOpenDashboard(
+      {
+        "name": "Demo Candidate",
+        "access_token": "demo-local-session",
+        "career_goal": "Software Engineer",
+        "interview_level": "Intermediate",
+        "practice_streak": 5,
+      },
+      "demo@interviewiq.com",
+      "DemoUser@123",
+    );
+  }
+
   // ============================================================
   // LOGIN
   // ============================================================
@@ -113,36 +191,8 @@ class _LoginScreenState extends State<LoginScreen> {
       // ========================================================
 
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-
-        await AuthService.saveLoginSession(
-          email: email,
-          password: password,
-          name: data["name"]?.toString() ?? "User",
-          accessToken: data["access_token"]?.toString() ?? "",
-          careerGoal: data["career_goal"]?.toString() ?? "Not set",
-          interviewLevel: data["interview_level"]?.toString() ?? "Not set",
-          practiceStreak: (data["practice_streak"] as num?)?.toInt() ?? 0,
-        );
-
-        // ------------------------------------------------------
-        // OPEN DASHBOARD
-        // ------------------------------------------------------
-
-        if (!mounted) return;
-
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (_) => DashboardScreen(
-              onThemeChange: widget.onThemeChange ??
-                  (bool value) {
-                    AuthService.darkModeNotifier.value = value;
-                  },
-            ),
-          ),
-        );
-
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        await _completeLoginAndOpenDashboard(data, email, password);
         return;
       }
 
@@ -367,6 +417,29 @@ class _LoginScreenState extends State<LoginScreen> {
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 10),
+
+                        // ONE-CLICK DEMO ACCOUNT (NO OTP)
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: isLoading ? null : demoLogin,
+                            icon: const Icon(Icons.flash_on, size: 18),
+                            label: const Text(
+                              "Demo Account (Instant Login)",
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF00C6FF),
+                              side: const BorderSide(color: Color(0xFF00C6FF)),
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
                           ),
                         ),
 

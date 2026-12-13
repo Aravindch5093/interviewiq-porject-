@@ -1442,6 +1442,46 @@ def login(
         db.close()
 
 
+@app.post("/demo-login")
+def demo_login():
+    """Instant verified demo account login (no OTP required)."""
+    demo_email = "demo@interviewiq.com"
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == demo_email).first()
+        if not user:
+            user = User(
+                name="Demo Candidate",
+                email=demo_email,
+                password=pwd_context.hash("DemoUser@123"),
+                email_verified=True,
+                career_goal="Software Engineer",
+                interview_level="Intermediate",
+                practice_streak=5,
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+        elif not user.email_verified:
+            user.email_verified = True
+            db.commit()
+
+        access_token = create_access_token(user.email)
+        return {
+            "message": "Demo login successful",
+            "name": user.name or "Demo Candidate",
+            "email": user.email,
+            "email_verified": True,
+            "access_token": access_token,
+            "token_type": "bearer",
+            "career_goal": user.career_goal or "Software Engineer",
+            "interview_level": user.interview_level or "Intermediate",
+            "practice_streak": user.practice_streak or 0,
+        }
+    finally:
+        db.close()
+
+
 # ============================================================
 # USER PROFILE
 # ============================================================

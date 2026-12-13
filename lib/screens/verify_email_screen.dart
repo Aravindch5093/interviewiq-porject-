@@ -14,12 +14,14 @@ class VerifyEmailScreen extends StatefulWidget {
   final String email;
   final String? password;
   final bool fromSignup;
+  final String? initialDevOtp;
 
   const VerifyEmailScreen({
     super.key,
     required this.email,
     this.password,
     this.fromSignup = true,
+    this.initialDevOtp,
   });
 
   @override
@@ -33,10 +35,15 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
   bool isLoading = false;
   int secondsRemaining = 60;
   Timer? timer;
+  String? devOtpHint;
 
   @override
   void initState() {
     super.initState();
+    if (widget.initialDevOtp != null && widget.initialDevOtp!.isNotEmpty) {
+      devOtpHint = widget.initialDevOtp;
+      otpController.text = widget.initialDevOtp!;
+    }
     startTimer();
   }
 
@@ -139,10 +146,28 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
 
       if (response.statusCode == 200) {
         otpController.clear();
+        String? nextDevOtp;
+        try {
+          final data = jsonDecode(response.body);
+          if (data["dev_otp"] != null) {
+            nextDevOtp = data["dev_otp"].toString();
+          }
+        } catch (_) {}
+
+        setState(() {
+          devOtpHint = nextDevOtp;
+          if (nextDevOtp != null && nextDevOtp.isNotEmpty) {
+            otpController.text = nextDevOtp;
+          }
+        });
 
         startTimer();
 
-        showMessage("A new OTP has been sent.");
+        showMessage(
+          nextDevOtp != null
+              ? "OTP ready (SMTP offline fallback): $nextDevOtp"
+              : "A new OTP has been sent.",
+        );
       } else {
         String message = "Could not resend OTP.";
 
@@ -310,6 +335,32 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
+
+                        if (devOtpHint != null && devOtpHint!.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF00C6FF).withOpacity(0.18),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: const Color(0xFF00C6FF).withOpacity(0.5),
+                              ),
+                            ),
+                            child: Text(
+                              "Verification OTP: $devOtpHint (auto-filled)",
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
 
                         const SizedBox(height: 25),
 

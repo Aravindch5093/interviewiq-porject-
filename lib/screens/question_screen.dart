@@ -1,4 +1,5 @@
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:http/http.dart' as http;
@@ -36,7 +37,7 @@ class _QuestionScreenState extends State<QuestionScreen> {
   String? errorMessage;
 
   FlutterTts tts = FlutterTts();
-  bool speakEnabled = false;
+  bool speakEnabled = true;
 
   FlutterSoundRecorder recorder = FlutterSoundRecorder();
   bool isRecording = false;
@@ -48,7 +49,9 @@ class _QuestionScreenState extends State<QuestionScreen> {
   @override
   void initState() {
     super.initState();
-    recorder.openRecorder();
+    if (!kIsWeb) {
+      recorder.openRecorder();
+    }
     fetchQuestions();
     initTTS();
   }
@@ -73,7 +76,7 @@ class _QuestionScreenState extends State<QuestionScreen> {
               "count": widget.count,
             }),
           )
-          .timeout(const Duration(seconds: 60));
+          .timeout(const Duration(seconds: 120));
 
       if (response.statusCode != 200) {
         throw Exception(
@@ -95,6 +98,10 @@ class _QuestionScreenState extends State<QuestionScreen> {
         questions = loadedQuestions;
         loading = false;
       });
+
+      if (speakEnabled && loadedQuestions.isNotEmpty) {
+        tts.speak("Question 1. ${loadedQuestions[0]}");
+      }
     } catch (e) {
       if (!mounted) return;
 
@@ -112,6 +119,18 @@ class _QuestionScreenState extends State<QuestionScreen> {
   }
 
   Future<void> startRecording() async {
+    if (kIsWeb) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Voice recording analysis runs natively on Android/Mobile. Use Next to continue or run on Android Emulator.',
+          ),
+        ),
+      );
+      return;
+    }
+
     final granted = await requestMicrophonePermission();
 
     if (!granted) {
@@ -492,7 +511,9 @@ class _QuestionScreenState extends State<QuestionScreen> {
 
   @override
   void dispose() {
-    recorder.closeRecorder();
+    if (!kIsWeb) {
+      recorder.closeRecorder();
+    }
     tts.stop();
     super.dispose();
   }

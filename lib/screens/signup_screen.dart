@@ -116,6 +116,13 @@ class _SignupScreenState extends State<SignupScreen> {
         // Do NOT save login state here.
         //
         // The user must verify their email first.
+        String? devOtp;
+        try {
+          final data = jsonDecode(response.body);
+          if (data["dev_otp"] != null) {
+            devOtp = data["dev_otp"].toString();
+          }
+        } catch (_) {}
 
         Navigator.pushReplacement(
           context,
@@ -124,6 +131,7 @@ class _SignupScreenState extends State<SignupScreen> {
               email: email,
               password: password,
               fromSignup: true,
+              initialDevOtp: devOtp,
             ),
           ),
         );
