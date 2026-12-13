@@ -236,6 +236,8 @@ class ResumeAnalysisHistory(Base):
 
     recommendations = Column(String)
 
+    analysis = Column(String, nullable=True)
+
     date = Column(String)
 
 
@@ -392,6 +394,17 @@ def migrate_existing_database():
                     text(
                         "ALTER TABLE resume_analysis_history "
                         "ADD COLUMN user_email VARCHAR"
+                    )
+                )
+
+        if "analysis" not in resume_columns:
+
+            with engine.begin() as connection:
+
+                connection.execute(
+                    text(
+                        "ALTER TABLE resume_analysis_history "
+                        "ADD COLUMN analysis VARCHAR"
                     )
                 )
 
@@ -2851,6 +2864,7 @@ and give practical improvements.
                 recommendations="|||".join(
                     ats_result["recommendations"]
                 ),
+                analysis=ai_analysis,
                 date=datetime.now().strftime(
                     "%Y-%m-%d %H:%M:%S"
                 )
@@ -3026,6 +3040,7 @@ def get_history(
                     if r.recommendations
                     else []
                 ),
+                "analysis": r.analysis or "",
                 "date": r.date
             })
 
@@ -3085,6 +3100,7 @@ def get_resume_history(
                     if r.recommendations
                     else []
                 ),
+                "analysis": r.analysis or "",
                 "date": r.date
             })
 

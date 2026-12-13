@@ -1,12 +1,7 @@
 import 'dart:ui';
-import 'dart:convert';
-import 'dart:async';
 import 'package:flutter/material.dart';
-import '../config/api_config.dart';
-import '../services/auth_service.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
+import '../services/resume_analysis_service.dart';
 import 'job_match_screen.dart';
 
 class ResumeAnalyzerScreen extends StatefulWidget {
@@ -31,6 +26,40 @@ class _ResumeAnalyzerScreenState extends State<ResumeAnalyzerScreen> {
 
   List<dynamic> recommendations = [];
 
+  @override
+  void initState() {
+    super.initState();
+    _syncFromService();
+    ResumeAnalysisService.state.addListener(_syncFromService);
+  }
+
+  @override
+  void dispose() {
+    ResumeAnalysisService.state.removeListener(_syncFromService);
+    super.dispose();
+  }
+
+  void _syncFromService() {
+    if (!mounted) return;
+    final st = ResumeAnalysisService.state.value;
+    if (!st.isAnalyzing &&
+        st.fileName == null &&
+        st.result.isEmpty &&
+        st.atsScore == null) {
+      return;
+    }
+    setState(() {
+      loading = st.isAnalyzing;
+      fileName = st.fileName;
+      result = st.result;
+      resumeText = st.resumeText;
+      atsScore = st.atsScore;
+      atsBreakdown = st.atsBreakdown;
+      detectedSkills = st.detectedSkills;
+      recommendations = st.recommendations;
+    });
+  }
+
   // ============================================================
   // UPLOAD + ANALYZE
   // ============================================================
@@ -54,114 +83,8 @@ class _ResumeAnalyzerScreenState extends State<ResumeAnalyzerScreen> {
     if (file == null) return;
 
     final picked = file.files.single;
-
-    setState(() {
-      loading = true;
-      fileName = picked.name;
-      result = "";
-      resumeText = "";
-      atsScore = null;
-      atsBreakdown = null;
-      detectedSkills = [];
-      recommendations = [];
-    });
-
-    var request = http.MultipartRequest(
-      'POST',
-      Uri.parse("${ApiConfig.baseUrl}/analyze-resume"),
-    );
-
-    final authHeaders = await AuthService.getAuthHeaders(jsonContent: false);
-    request.headers.addAll(authHeaders);
-
-    final prefs = await SharedPreferences.getInstance();
-    final userEmail = prefs.getString('email');
-
-    if (userEmail != null && userEmail.isNotEmpty) {
-      request.fields['user_email'] = userEmail;
-    }
-
-    if (picked.bytes != null) {
-      request.files.add(
-        http.MultipartFile.fromBytes(
-          'file',
-          picked.bytes!,
-          filename: picked.name,
-        ),
-      );
-    } else if (picked.path != null) {
-      request.files.add(
-        await http.MultipartFile.fromPath('file', picked.path!),
-      );
-    } else {
-      setState(() {
-        loading = false;
-        result = "Error: Unable to read selected file.";
-      });
-      return;
-    }
-
-    try {
-      var response = await request.send().timeout(
-        const Duration(seconds: 120),
-        onTimeout: () {
-          throw TimeoutException('Resume analysis took too long');
-        },
-      );
-
-      var res = await response.stream.bytesToString();
-
-      final jsonResponse = jsonDecode(res);
-
-      setState(() {
-        if (jsonResponse.containsKey('error')) {
-          result = "Error: ${jsonResponse['error']}";
-
-          atsScore = null;
-          atsBreakdown = null;
-          detectedSkills = [];
-          recommendations = [];
-        } else {
-          atsScore = jsonResponse['ats_score'];
-
-          atsBreakdown = jsonResponse['ats_breakdown'] != null
-              ? Map<String, dynamic>.from(jsonResponse['ats_breakdown'])
-              : null;
-
-          detectedSkills = jsonResponse['detected_skills'] ?? [];
-
-          recommendations = jsonResponse['recommendations'] ?? [];
-
-          result = jsonResponse['analysis'] ?? "";
-
-          resumeText = jsonResponse['resume_text'] ?? "";
-        }
-
-        loading = false;
-      });
-
-      if (!jsonResponse.containsKey('error')) {
-        final prefs = await SharedPreferences.getInstance();
-
-        await prefs.setString('saved_resume_text', resumeText);
-
-        await prefs.setString('saved_resume_filename', fileName ?? '');
-      }
-    } catch (e) {
-      setState(() {
-        if (e is TimeoutException) {
-          result =
-              "⏱️ Request Timeout: The analysis took too long. Please try again with a smaller file or check your backend server.";
-        } else if (e.toString().contains('Connection refused')) {
-          result =
-              "❌ Connection Error: Cannot reach the backend server. Make sure it's running on ${ApiConfig.baseUrl}";
-        } else {
-          result = "❌ Error: ${e.toString()}";
-        }
-
-        loading = false;
-      });
-    }
+    // Start in global background service so user can leave this screen freely
+    ResumeAnalysisService.startBackgroundAnalysis(picked);
   }
 
   // ============================================================
@@ -874,28 +797,45 @@ class _ResumeAnalyzerScreenState extends State<ResumeAnalyzerScreen> {
                 if (loading)
                   glassBox(
                     padding: const EdgeInsets.all(18),
-                    child: const Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              Color(0xFF00D4FF),
+                        const Row(
+                          children: [
+                            SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  Color(0xFF00D4FF),
+                                ),
+                              ),
                             ),
-                          ),
+                            SizedBox(width: 14),
+                            Expanded(
+                              child: Text(
+                                "Analyzing your resume in the background... You can go back and take an interview; feedback will save to History -> Resume.",
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-
-                        SizedBox(width: 14),
-
-                        Expanded(
-                          child: Text(
-                            "Analyzing your resume with AI...",
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 13,
-                            ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            if (Navigator.canPop(context)) {
+                              Navigator.pop(context);
+                            }
+                          },
+                          icon: const Icon(Icons.arrow_back, size: 16),
+                          label: const Text("Continue in Background (Go Back)"),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF00D4FF),
+                            side: const BorderSide(color: Color(0xFF00D4FF)),
                           ),
                         ),
                       ],

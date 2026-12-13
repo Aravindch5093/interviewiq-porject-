@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import '../config/api_config.dart';
 import '../services/auth_service.dart';
+import '../services/resume_analysis_service.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -16,11 +17,27 @@ class HistoryScreen extends StatefulWidget {
 class _HistoryScreenState extends State<HistoryScreen> {
   List history = [];
   bool loading = true;
+  String selectedTab = "All";
 
   @override
   void initState() {
     super.initState();
     loadHistory();
+    ResumeAnalysisService.state.addListener(_onBackgroundResumeUpdate);
+  }
+
+  @override
+  void dispose() {
+    ResumeAnalysisService.state.removeListener(_onBackgroundResumeUpdate);
+    super.dispose();
+  }
+
+  void _onBackgroundResumeUpdate() {
+    if (!mounted) return;
+    setState(() {});
+    if (!ResumeAnalysisService.state.value.isAnalyzing) {
+      loadHistory();
+    }
   }
 
   // ============================================================
@@ -288,6 +305,94 @@ class _HistoryScreenState extends State<HistoryScreen> {
             h["date"] ?? "",
             style: const TextStyle(color: Colors.white38, fontSize: 11),
           ),
+
+          if ((h["detected_skills"] is List) &&
+              (h["detected_skills"] as List).isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: (h["detected_skills"] as List)
+                  .take(8)
+                  .map(
+                    (s) => Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.cyanAccent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        s.toString(),
+                        style: const TextStyle(
+                          color: Colors.cyanAccent,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+
+          if ((h["recommendations"] is List) &&
+              (h["recommendations"] as List).isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text(
+              "Recommendations:",
+              style: TextStyle(
+                color: Colors.orangeAccent,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 4),
+            ...(h["recommendations"] as List).map(
+              (rec) => Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Text(
+                  "• ${rec.toString()}",
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ),
+            ),
+          ],
+
+          if ((h["analysis"]?.toString().trim() ?? "").isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    "AI Resume Feedback",
+                    style: TextStyle(
+                      color: Colors.cyanAccent,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    h["analysis"].toString(),
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 12,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -531,8 +636,21 @@ class _HistoryScreenState extends State<HistoryScreen> {
   // BUILD
   // ============================================================
 
+  List get _filteredHistory {
+    if (selectedTab == "Resume") {
+      return history.where((h) => h["type"] == "resume_analysis").toList();
+    }
+    if (selectedTab == "Interviews & Tests") {
+      return history.where((h) => h["type"] != "resume_analysis").toList();
+    }
+    return history;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final visibleItems = _filteredHistory;
+    final bgResume = ResumeAnalysisService.state.value;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -559,27 +677,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
               ? const Center(
                   child: CircularProgressIndicator(color: Colors.white),
                 )
-              : history.isEmpty
-              ? RefreshIndicator(
-                  onRefresh: loadHistory,
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: const [
-                      SizedBox(height: 280),
-                      Center(
-                        child: Text(
-                          "No activity history yet",
-                          style: TextStyle(color: Colors.white70, fontSize: 17),
-                        ),
-                      ),
-                    ],
-                  ),
-                )
               : RefreshIndicator(
                   onRefresh: loadHistory,
                   child: ListView.builder(
+                    physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(16, 20, 16, 25),
-                    itemCount: history.length + 1,
+                    itemCount: visibleItems.isEmpty
+                        ? 2
+                        : visibleItems.length + 1,
                     itemBuilder: (_, index) {
                       if (index == 0) {
                         return Padding(
@@ -599,18 +704,97 @@ class _HistoryScreenState extends State<HistoryScreen> {
                               const SizedBox(height: 6),
 
                               Text(
-                                "${history.length} activities recorded",
+                                "${visibleItems.length} activities recorded",
                                 style: const TextStyle(
                                   color: Colors.white54,
                                   fontSize: 13,
                                 ),
                               ),
+
+                              const SizedBox(height: 14),
+
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  for (final tab in [
+                                    "All",
+                                    "Interviews & Tests",
+                                    "Resume",
+                                  ])
+                                    ChoiceChip(
+                                      label: Text(tab),
+                                      selected: selectedTab == tab,
+                                      selectedColor: Colors.cyanAccent.withValues(
+                                        alpha: 0.25,
+                                      ),
+                                      backgroundColor: Colors.white.withValues(
+                                        alpha: 0.08,
+                                      ),
+                                      labelStyle: TextStyle(
+                                        color: selectedTab == tab
+                                            ? Colors.cyanAccent
+                                            : Colors.white70,
+                                        fontWeight: selectedTab == tab
+                                            ? FontWeight.bold
+                                            : FontWeight.normal,
+                                      ),
+                                      onSelected: (_) {
+                                        setState(() {
+                                          selectedTab = tab;
+                                        });
+                                      },
+                                    ),
+                                ],
+                              ),
+
+                              if (bgResume.isAnalyzing) ...[
+                                const SizedBox(height: 14),
+                                glassCard(
+                                  child: Row(
+                                    children: [
+                                      const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.cyanAccent,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Text(
+                                          "Analyzing ${bgResume.fileName ?? 'resume'} in the background...",
+                                          style: const TextStyle(
+                                            color: Colors.cyanAccent,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         );
                       }
 
-                      return activityCard(history[index - 1]);
+                      if (visibleItems.isEmpty) {
+                        return const Padding(
+                          padding: EdgeInsets.only(top: 120),
+                          child: Center(
+                            child: Text(
+                              "No activity history yet",
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 17,
+                              ),
+                            ),
+                          ),
+                        );
+                      }
+
+                      return activityCard(visibleItems[index - 1]);
                     },
                   ),
                 ),
