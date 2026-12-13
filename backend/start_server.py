@@ -302,9 +302,10 @@ def _patch_smtp_and_fast_routes(main) -> None:
         _current_email: str = Depends(main.get_current_user_email),
     ):
         prompt = (
-            f"Generate {req.count} unique, concise {req.type} interview questions "
+            f"Generate EXACTLY {req.count} distinct, concise {req.type} interview questions "
             f"for a {req.role} role at {req.company}. "
-            f"Return ONLY a numbered list (1. ... to {req.count}. ...), one clear question per line."
+            f"Rules: No intro text, no duplicate questions, 1 question per line. "
+            f"Format strictly as numbered lines 1. through {req.count}."
         )
         kwargs = {
             "model": "mistral",
@@ -313,13 +314,41 @@ def _patch_smtp_and_fast_routes(main) -> None:
         }
         if _ollama_daemon_reachable():
             kwargs["options"] = {
-                "temperature": 0.6,
-                "num_predict": min(850, max(220, req.count * 70)),
+                "temperature": 0.65,
+                "num_predict": min(950, max(250, req.count * 75)),
             }
         response = ollama.chat(**kwargs)
         text = response["message"]["content"]
-        questions = [line.strip() for line in text.split("\n") if line.strip() and len(line.strip()) > 5]
-        return {"questions": questions[: max(req.count, len(questions))]}
+
+        questions: list[str] = []
+        seen: set[str] = set()
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            m = re.match(r"^(?:\d+[\.\)]\s*|-+\s*)(.+)$", line)
+            if not m:
+                continue
+            q = m.group(1).strip()
+            # Strip redundant "Question 1 (Technical):" prefix
+            q = re.sub(r"^Question\s+\d+\s*(?:\([^)]*\))?\s*:\s*", "", q, flags=re.IGNORECASE).strip()
+            q = q.strip('"').strip()
+            if len(q) < 10:
+                continue
+            key = re.sub(r"\s+", " ", q.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            questions.append(q)
+
+        # Fallback to any non-preamble lines if model omitted numbering
+        if not questions:
+            for raw_line in text.splitlines():
+                q = raw_line.strip()
+                if len(q) > 12 and not q.lower().startswith(("here are", "sure", "below are")):
+                    questions.append(q)
+
+        return {"questions": questions[: req.count]}
 
     def _fast_generate_test(
         req: main.TestGenerationRequest,

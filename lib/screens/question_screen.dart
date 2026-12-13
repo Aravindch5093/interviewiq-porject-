@@ -38,6 +38,8 @@ class _QuestionScreenState extends State<QuestionScreen> {
 
   FlutterTts tts = FlutterTts();
   bool speakEnabled = true;
+  bool _ttsReady = false;
+  int _speakGen = 0;
 
   FlutterSoundRecorder recorder = FlutterSoundRecorder();
   bool isRecording = false;
@@ -52,14 +54,103 @@ class _QuestionScreenState extends State<QuestionScreen> {
     if (!kIsWeb) {
       recorder.openRecorder();
     }
-    fetchQuestions();
     initTTS();
+    fetchQuestions();
   }
 
   Future<void> initTTS() async {
-    await tts.setLanguage("en-US");
-    await tts.setPitch(1.0);
-    await tts.setSpeechRate(0.45);
+    try {
+      await tts.setLanguage("en-US");
+      await tts.setVolume(1.0);
+      await tts.setPitch(0.88);
+      await tts.setSpeechRate(kIsWeb ? 1.0 : 0.54);
+      final voices = await tts.getVoices;
+      if (voices is List) {
+        Map<String, String>? chosen;
+        const preferred = [
+          "Microsoft Guy",
+          "Microsoft Andrew",
+          "Microsoft Brian",
+          "Microsoft Ryan",
+          "Microsoft Mark",
+          "Microsoft David",
+          "Google UK English Male",
+          "Google US English",
+          "Daniel",
+          "Alex",
+        ];
+        for (final pref in preferred) {
+          for (final v in voices) {
+            if (v is Map && (v["name"]?.toString() ?? "").contains(pref)) {
+              chosen = {
+                "name": v["name"].toString(),
+                "locale": (v["locale"] ?? "en-US").toString(),
+              };
+              break;
+            }
+          }
+          if (chosen != null) break;
+        }
+        if (chosen != null) {
+          await tts.setVoice(chosen);
+        }
+      }
+    } catch (_) {
+      // Safe fallback on widget tests or engines without custom voice selection
+    } finally {
+      _ttsReady = true;
+    }
+  }
+
+  String _cleanQuestionText(String raw) {
+    var text = raw.trim();
+    text = text.replaceFirst(RegExp(r'^\d+[\.\)]\s*'), '');
+    text = text.replaceFirst(
+      RegExp(r'^Question\s+\d+\s*(?:\([^)]*\))?\s*:\s*', caseSensitive: false),
+      '',
+    );
+    return text.trim();
+  }
+
+  Future<void> _speakQuestionAt(int index) async {
+    final gen = ++_speakGen;
+    try {
+      await tts.stop();
+    } catch (_) {}
+    if (!speakEnabled || !mounted || index < 0 || index >= questions.length) {
+      return;
+    }
+    if (!_ttsReady) {
+      await initTTS();
+    }
+    // Allow browser Web Speech API cancel() to clear any active utterance queue.
+    await Future.delayed(const Duration(milliseconds: 90));
+    if (!mounted || !speakEnabled || gen != _speakGen || currentIndex != index) {
+      return;
+    }
+    final cleanText = _cleanQuestionText(questions[index]);
+    if (cleanText.isEmpty) return;
+    try {
+      await tts.setVolume(1.0);
+      await tts.setPitch(0.88);
+      await tts.setSpeechRate(kIsWeb ? 1.0 : 0.54);
+      await tts.speak("Question ${index + 1}. $cleanText");
+    } catch (_) {}
+  }
+
+  Future<void> _selectQuestion(int index) async {
+    if (index < 0 || index >= questions.length) return;
+    setState(() {
+      currentIndex = index;
+    });
+    if (speakEnabled) {
+      await _speakQuestionAt(index);
+    } else {
+      _speakGen++;
+      try {
+        await tts.stop();
+      } catch (_) {}
+    }
   }
 
   Future<void> fetchQuestions() async {
@@ -86,7 +177,9 @@ class _QuestionScreenState extends State<QuestionScreen> {
 
       final data = jsonDecode(response.body);
 
-      final loadedQuestions = List<String>.from(data["questions"] ?? []);
+      final loadedQuestions = List<String>.from(
+        data["questions"] ?? [],
+      ).map(_cleanQuestionText).where((q) => q.isNotEmpty).toList();
 
       if (loadedQuestions.isEmpty) {
         throw Exception("No questions were generated. Try again.");
@@ -96,11 +189,12 @@ class _QuestionScreenState extends State<QuestionScreen> {
 
       setState(() {
         questions = loadedQuestions;
+        currentIndex = 0;
         loading = false;
       });
 
       if (speakEnabled && loadedQuestions.isNotEmpty) {
-        tts.speak("Question 1. ${loadedQuestions[0]}");
+        _speakQuestionAt(0);
       }
     } catch (e) {
       if (!mounted) return;
@@ -406,25 +500,64 @@ class _QuestionScreenState extends State<QuestionScreen> {
                     "🔊 Read Question",
                     style: TextStyle(color: Colors.white),
                   ),
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: "Speak Current Question",
+                        icon: const Icon(Icons.volume_up, color: Colors.white),
+                        onPressed: () {
+                          if (!speakEnabled) {
+                            setState(() => speakEnabled = true);
+                          }
+                          _speakQuestionAt(currentIndex);
+                        },
+                      ),
+                      Switch(
+                        value: speakEnabled,
+                        onChanged: (val) async {
+                          setState(() {
+                            speakEnabled = val;
+                          });
 
-                  Switch(
-                    value: speakEnabled,
-                    onChanged: (val) {
-                      setState(() {
-                        speakEnabled = val;
-                      });
-
-                      if (val) {
-                        tts.speak(questions[currentIndex]);
-                      } else {
-                        tts.stop();
-                      }
-                    },
+                          if (val) {
+                            await _speakQuestionAt(currentIndex);
+                          } else {
+                            _speakGen++;
+                            await tts.stop();
+                          }
+                        },
+                      ),
+                    ],
                   ),
                 ],
               ),
 
-              const SizedBox(height: 20),
+              const SizedBox(height: 8),
+
+              SizedBox(
+                height: 36,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: questions.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (context, idx) {
+                    final selected = idx == currentIndex;
+                    return ChoiceChip(
+                      label: Text("Q${idx + 1}"),
+                      selected: selected,
+                      selectedColor: Colors.indigoAccent,
+                      backgroundColor: Colors.white.withValues(alpha: 0.12),
+                      labelStyle: TextStyle(
+                        color: Colors.white,
+                        fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                      ),
+                      onSelected: (_) => _selectQuestion(idx),
+                    );
+                  },
+                ),
+              ),
+
+              const SizedBox(height: 16),
 
               ClipRRect(
                 borderRadius: BorderRadius.circular(20),
@@ -433,6 +566,7 @@ class _QuestionScreenState extends State<QuestionScreen> {
                   filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
 
                   child: Container(
+                    width: double.infinity,
                     padding: const EdgeInsets.all(20),
 
                     decoration: BoxDecoration(
@@ -476,31 +610,35 @@ class _QuestionScreenState extends State<QuestionScreen> {
 
               const Spacer(),
 
-              ElevatedButton(
-                onPressed: () {
-                  if (currentIndex < questions.length - 1) {
-                    setState(() {
-                      currentIndex++;
-                    });
-
-                    if (speakEnabled) {
-                      tts.stop();
-
-                      tts.speak(
-                        "Question ${currentIndex + 1}. "
-                        "${questions[currentIndex]}",
-                      );
-                    }
-                  } else {
-                    if (speakEnabled) {
-                      tts.stop();
-                    }
-
-                    showReport();
-                  }
-                },
-
-                child: const Text("Next"),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (currentIndex > 0) ...[
+                    OutlinedButton(
+                      onPressed: () => _selectQuestion(currentIndex - 1),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white38),
+                      ),
+                      child: const Text("Previous"),
+                    ),
+                    const SizedBox(width: 14),
+                  ],
+                  ElevatedButton(
+                    onPressed: () async {
+                      if (currentIndex < questions.length - 1) {
+                        await _selectQuestion(currentIndex + 1);
+                      } else {
+                        _speakGen++;
+                        await tts.stop();
+                        showReport();
+                      }
+                    },
+                    child: Text(
+                      currentIndex < questions.length - 1 ? "Next" : "Finish",
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
