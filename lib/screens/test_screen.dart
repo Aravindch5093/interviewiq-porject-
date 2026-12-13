@@ -102,7 +102,7 @@ class _TestScreenState extends State<TestScreen> {
               "count": widget.questionCount,
             }),
           )
-          .timeout(const Duration(seconds: 120));
+          .timeout(const Duration(seconds: 180));
 
       if (response.statusCode != 200) {
         throw Exception(
@@ -1034,10 +1034,10 @@ class _TestScreenState extends State<TestScreen> {
 
                 const SizedBox(height: 8),
 
-                const Text(
-                  "This may take up to two minutes.",
+                Text(
+                  "Preparing ${widget.questionCount} questions — usually ready in 15–45 seconds.",
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white38, fontSize: 12),
+                  style: const TextStyle(color: Colors.white38, fontSize: 12),
                 ),
               ],
             ),

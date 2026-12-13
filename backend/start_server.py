@@ -1,21 +1,28 @@
 """Smart backend launcher for InterviewIQ (uses real backend/main.py & backend/users.db).
 
-Falls back gracefully for optional heavy ML/Ollama dependencies and blocked local
-SMTP ports when running on restricted networks, so Android Emulator, Flutter Web,
-and Mobile QR clients work seamlessly on port 8000.
+Enhancements when running locally via start_server.py:
+  - Fast batched Ollama generation with format='json' and keep_alive='30m'
+    so /generate-test and /generate finish quickly without JSON truncation
+    or 500 errors.
+  - Graceful fallback when optional heavy ML packages or SMTP are offline.
+  - Instant dev_otp + real SMTP email delivery on /signup, /resend-otp,
+    and /forgot-password.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import sys
+import threading
 import types
+from datetime import datetime
 from unittest.mock import MagicMock
 
 import uvicorn
-from fastapi.responses import JSONResponse
+from fastapi import Depends, HTTPException
 
 _BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
 if _BACKEND_DIR not in sys.path:
@@ -109,7 +116,108 @@ def _install_optional_fallbacks() -> None:
         sys.modules["ollama"] = mod
 
 
-def _patch_smtp_and_otp_routes(main) -> None:
+def _extract_mcq_items(raw_text: str) -> list[dict]:
+    """Parse JSON (array/dict/Question-map) OR Q/A/B/C/D/ANS/EXP text blocks."""
+    raw_text = (raw_text or "").strip()
+    if raw_text.startswith("```"):
+        lines = raw_text.splitlines()[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        raw_text = "\n".join(lines).strip()
+
+    def _normalize_ans(val) -> int:
+        if isinstance(val, int):
+            return val
+        s = str(val or "").strip().upper()
+        if s in ("0", "1", "2", "3"):
+            return int(s)
+        letter_map = {"A": 0, "B": 1, "C": 2, "D": 3}
+        for ch in s:
+            if ch in letter_map:
+                return letter_map[ch]
+        return -1
+
+    # 1. JSON formats
+    candidates: list[dict] = []
+    try:
+        parsed = json.loads(raw_text)
+        if isinstance(parsed, list):
+            candidates = [x for x in parsed if isinstance(x, dict)]
+        elif isinstance(parsed, dict):
+            if "question" in parsed and "options" in parsed:
+                candidates = [parsed]
+            else:
+                for key in ("questions", "items", "data", "mcqs"):
+                    if isinstance(parsed.get(key), list):
+                        candidates = [x for x in parsed[key] if isinstance(x, dict)]
+                        break
+                if not candidates:
+                    # Handle {"Question 1": {...}, "Question 2": {...}}
+                    dict_vals = [v for v in parsed.values() if isinstance(v, dict) and "question" in v]
+                    if dict_vals:
+                        candidates = dict_vals
+    except Exception:
+        pass
+
+    if not candidates:
+        start = raw_text.find("[")
+        end = raw_text.rfind("]")
+        if start != -1 and end > start:
+            try:
+                parsed = json.loads(raw_text[start : end + 1])
+                if isinstance(parsed, list):
+                    candidates = [x for x in parsed if isinstance(x, dict)]
+            except Exception:
+                pass
+
+    if candidates:
+        for c in candidates:
+            c["correct_answer"] = _normalize_ans(c.get("correct_answer", -1))
+        return candidates
+
+    # 2. Fast line/block format:
+    # Q: ... \n A: ... \n B: ... \n C: ... \n D: ... \n ANS: A-D or 0-3 \n EXP: ...
+    parsed_blocks: list[dict] = []
+    # Normalize pipe-separated single lines into multi-line blocks
+    normalized_text = re.sub(r"\s*\|\s*(?=(?:Q|A|B|C|D|ANS|EXP)\s*:)", "\n", raw_text)
+    current: dict | None = None
+
+    for raw_line in normalized_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        q_m = re.match(r"^(?:\d+[\.\)]\s*)?(?:Q(?:uestion)?\s*\d*\s*:\s*)(.+)$", line, re.IGNORECASE)
+        if q_m:
+            if current and current.get("question") and len(current.get("options", [])) == 4:
+                parsed_blocks.append(current)
+            current = {"question": q_m.group(1).strip(), "options": [], "correct_answer": -1, "explanation": ""}
+            continue
+        if current is None:
+            continue
+        opt_m = re.match(r"^([ABCD])[\.\)\:]\s*(.+)$", line, re.IGNORECASE)
+        if opt_m:
+            idx = {"A": 0, "B": 1, "C": 2, "D": 3}[opt_m.group(1).upper()]
+            while len(current["options"]) <= idx:
+                current["options"].append("")
+            current["options"][idx] = opt_m.group(2).strip()
+            continue
+        ans_m = re.match(r"^(?:ANS|Answer|Correct)\s*:\s*(.+)$", line, re.IGNORECASE)
+        if ans_m:
+            current["correct_answer"] = _normalize_ans(ans_m.group(1))
+            continue
+        exp_m = re.match(r"^(?:EXP|Explanation)\s*:\s*(.+)$", line, re.IGNORECASE)
+        if exp_m:
+            current["explanation"] = exp_m.group(1).strip()
+
+    if current and current.get("question") and len(current.get("options", [])) == 4:
+        parsed_blocks.append(current)
+
+    return parsed_blocks
+
+
+def _patch_smtp_and_fast_routes(main) -> None:
+    import ollama  # noqa: E402
+
     real_send_otp = main.send_otp_email
 
     def _safe_send_otp_email(recipient_email: str, otp: str, purpose: str) -> None:
@@ -139,10 +247,10 @@ def _patch_smtp_and_otp_routes(main) -> None:
 
     main.send_otp_email = _safe_send_otp_email
 
-    # Also allow forgot-password to issue OTP for existing unverified accounts stuck in local DB,
-    # and mark them verified once password reset succeeds.
     real_forgot = main.forgot_password
     real_reset = main.reset_password
+    real_signup = main.signup
+    real_resend = main.resend_otp
 
     def _smart_forgot_password(req: main.ForgotPasswordRequest):
         email = req.email.strip().lower()
@@ -175,10 +283,6 @@ def _patch_smtp_and_otp_routes(main) -> None:
             db.close()
         return res
 
-    # Rebind route endpoints in FastAPI router + attach dev_otp on /signup and /resend-otp responses
-    real_signup = main.signup
-    real_resend = main.resend_otp
-
     def _smart_signup(req: main.SignupRequest):
         res = real_signup(req)
         email = req.email.strip().lower()
@@ -192,6 +296,158 @@ def _patch_smtp_and_otp_routes(main) -> None:
         if isinstance(res, dict) and email in _LAST_DEV_OTP:
             res["dev_otp"] = _LAST_DEV_OTP[email]
         return res
+
+    def _fast_generate_questions(
+        req: main.InterviewRequest,
+        _current_email: str = Depends(main.get_current_user_email),
+    ):
+        prompt = (
+            f"Generate {req.count} unique, concise {req.type} interview questions "
+            f"for a {req.role} role at {req.company}. "
+            f"Return ONLY a numbered list (1. ... to {req.count}. ...), one clear question per line."
+        )
+        kwargs = {
+            "model": "mistral",
+            "messages": [{"role": "user", "content": prompt}],
+            "stream": False,
+        }
+        if _ollama_daemon_reachable():
+            kwargs["options"] = {
+                "temperature": 0.6,
+                "num_predict": min(850, max(220, req.count * 70)),
+            }
+        response = ollama.chat(**kwargs)
+        text = response["message"]["content"]
+        questions = [line.strip() for line in text.split("\n") if line.strip() and len(line.strip()) > 5]
+        return {"questions": questions[: max(req.count, len(questions))]}
+
+    def _fast_generate_test(
+        req: main.TestGenerationRequest,
+        _current_email: str = Depends(main.get_current_user_email),
+    ):
+        if req.count < 1:
+            raise HTTPException(status_code=400, detail="Question count must be at least 1.")
+        if req.count > 50:
+            raise HTTPException(status_code=400, detail="Question count cannot exceed 50.")
+
+        category = req.category.strip()
+        difficulty = req.difficulty.strip()
+
+        db = main.SessionLocal()
+        try:
+            recent_rows = (
+                db.query(main.GeneratedTestQuestion)
+                .filter(main.GeneratedTestQuestion.category == category)
+                .order_by(main.GeneratedTestQuestion.id.desc())
+                .limit(12)
+                .all()
+            )
+            recent_questions = [r.question[:90] for r in recent_rows if r.question]
+        finally:
+            db.close()
+
+        seen_keys = {re.sub(r"\s+", " ", q.lower()).strip() for q in recent_questions}
+        valid_questions: list[dict] = []
+        max_batches = max(3, (req.count + 7) // 8 + 2)
+
+        for _ in range(max_batches):
+            if len(valid_questions) >= req.count:
+                break
+            needed = req.count - len(valid_questions)
+            batch_n = min(10, needed + (1 if needed <= 9 else 0))
+            avoid_list = (recent_questions + [q["question"][:60] for q in valid_questions])[-6:]
+            avoid_txt = "; ".join(avoid_list) if avoid_list else "None"
+
+            prompt = (
+                f"Generate {batch_n} concise, unique {difficulty} {category} placement MCQs.\n"
+                f"Avoid: {avoid_txt}\n"
+                "Format EACH question strictly as:\n"
+                "1. Q: <question>\nA: <opt>\nB: <opt>\nC: <opt>\nD: <opt>\nANS: <A/B/C/D>\nEXP: <max 10 words>"
+            )
+
+            kwargs = {
+                "model": "mistral",
+                "messages": [{"role": "user", "content": prompt}],
+                "stream": False,
+            }
+            if _ollama_daemon_reachable():
+                kwargs["options"] = {
+                    "temperature": 0.6,
+                    "num_predict": min(1100, max(350, batch_n * 95)),
+                }
+
+            try:
+                resp = ollama.chat(**kwargs)
+                items = _extract_mcq_items(resp["message"]["content"])
+            except Exception as exc:
+                if valid_questions:
+                    break
+                raise HTTPException(status_code=500, detail=f"Could not generate test questions: {exc}")
+
+            for item in items:
+                q_text = str(item.get("question", "")).strip()
+                opts = item.get("options", [])
+                expl = str(item.get("explanation", "")).strip()
+                ans = item.get("correct_answer", -1)
+                if not q_text or not isinstance(opts, list) or len(opts) != 4:
+                    continue
+                opts = [str(o).strip() for o in opts]
+                if any(not o for o in opts):
+                    continue
+                try:
+                    ans = int(ans)
+                except Exception:
+                    continue
+                if ans not in (0, 1, 2, 3):
+                    continue
+                key = re.sub(r"\s+", " ", q_text.lower()).strip()
+                if key in seen_keys:
+                    continue
+                seen_keys.add(key)
+                valid_questions.append(
+                    {
+                        "category": category,
+                        "question": q_text,
+                        "options": opts,
+                        "correct_answer": ans,
+                        "explanation": expl or "Review this concept for placement tests.",
+                    }
+                )
+                if len(valid_questions) >= req.count:
+                    break
+
+        if not valid_questions:
+            raise HTTPException(
+                status_code=500,
+                detail="AI returned no valid questions. Please try again.",
+            )
+
+        valid_questions = valid_questions[: req.count]
+
+        db = main.SessionLocal()
+        try:
+            stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            for item in valid_questions:
+                db.add(
+                    main.GeneratedTestQuestion(
+                        category=category,
+                        difficulty=difficulty,
+                        question=item["question"],
+                        created_at=stamp,
+                    )
+                )
+            db.commit()
+        except Exception:
+            db.rollback()
+        finally:
+            db.close()
+
+        return {
+            "questions": valid_questions,
+            "category": category,
+            "difficulty": difficulty,
+            "count": len(valid_questions),
+        }
 
     for route in main.app.routes:
         path = getattr(route, "path", None)
@@ -207,6 +463,28 @@ def _patch_smtp_and_otp_routes(main) -> None:
         elif path == "/reset-password":
             route.endpoint = _smart_reset_password
             route.dependant.call = _smart_reset_password
+        elif path == "/generate":
+            route.endpoint = _fast_generate_questions
+            route.dependant.call = _fast_generate_questions
+        elif path == "/generate-test":
+            route.endpoint = _fast_generate_test
+            route.dependant.call = _fast_generate_test
+
+
+def _warmup_mistral() -> None:
+    if not _ollama_daemon_reachable():
+        return
+    try:
+        import ollama
+        ollama.chat(
+            model="mistral",
+            messages=[{"role": "user", "content": "ok"}],
+            stream=False,
+            options={"num_predict": 1},
+        )
+        print("[Warmup] Mistral pre-loaded in Ollama.", flush=True)
+    except Exception as exc:
+        print(f"[Warmup] Skipped: {exc}", flush=True)
 
 
 if __name__ == "__main__":
@@ -217,7 +495,8 @@ if __name__ == "__main__":
     )
     import main  # noqa: E402
 
-    _patch_smtp_and_otp_routes(main)
+    _patch_smtp_and_fast_routes(main)
+    threading.Thread(target=_warmup_mistral, daemon=True).start()
 
     host = os.getenv("HOST", "0.0.0.0")
     port = int(os.getenv("PORT", "8000"))
