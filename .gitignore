@@ -56,8 +56,6 @@ __pycache__/
 selenium-web-tests/reports/screenshots/
 appium-mobile-tests/reports/
 security-tests/reports/
-mobile-qr/interviewiq_mobile_qr.*
-mobile-qr/open_qr.html
 
 # Office temporary lock files
 ~$*
