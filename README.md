@@ -74,9 +74,25 @@ flutter run --dart-define=API_BASE_URL=https://api.yourdomain.com
 
 ---
 
-## Running Tests
-- **Backend Unit & Endpoint Tests:** `python -m unittest backend/test_backend.py -v`
-- **Flutter Tests:** `flutter test`
+## Running Tests & Excel Reports
+- **300-Test Consolidated Excel Sheet:** [InterviewIQ_300_Tests_QA_and_Load_Report.xlsx](InterviewIQ_300_Tests_QA_and_Load_Report.xlsx)
+- **Backend Unit & Endpoint Tests (257 tests):** `python -m unittest backend/test_backend.py -v`
+- **Flutter UI/UX & Widget Tests (30 tests):** `flutter test test/widget_test.dart test/ui_ux_test.dart`
 - **Selenium Web E2E + Excel Report:** see [selenium-web-tests/README.md](selenium-web-tests/README.md)
 - **Appium Mobile E2E (Node.js):** see [appium-mobile-tests/README.md](appium-mobile-tests/README.md)
+- **Security Suite (Unit + OWASP API Probes):** `python security-tests/run_security_suite.py`
 - **Baseline / Load Tests (100 VUs, 60s):** see [load-tests/README.md](load-tests/README.md)
+
+---
+
+## Live Deployment & Tech Stack
+
+### Deployment Links
+- **Live Web App (GitHub Pages):** https://aravindch5093.github.io/interviewiq-porject-/
+- **Backend API (Railway Config Ready):** See [backend/railway.json](backend/railway.json) and [backend/Dockerfile](backend/Dockerfile) (`railway login` -> `railway up` -> `railway domain`)
+
+### Overall Tech Stack
+- **Frontend (Android, Web PWA, Desktop):** Flutter `3.41.7`, Dart `3.11.5`, `http`, `flutter_tts`, `flutter_sound`, `file_picker`, `shared_preferences`, `flutter_secure_storage`
+- **Backend API & Auth:** Python `3.12`, FastAPI `0.104.1`, Uvicorn `0.24.0`, Pydantic `2.5.0`, SQLAlchemy `2.0.23`, SQLite (WAL), Passlib (`pbkdf2_sha256`), HS256 JWT, Gmail SMTP
+- **AI, Audio & Document Parsing:** Ollama (`mistral`, `llama3`, `neural-chat`), `faster-whisper`, `librosa`, `easyocr`, `PyPDF2`, `python-docx`, `odfpy`, `Pillow`
+- **QA, Security, Load & DevOps:** `unittest`, `flutter_test`, Selenium WebDriver, Appium (`UiAutomator2`), ExcelJS, GitHub Actions CI/CD, GitHub Pages, Docker + Railway
