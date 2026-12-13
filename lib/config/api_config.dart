@@ -19,6 +19,9 @@ class ApiConfig {
       if (host == '127.0.0.1' || host == 'localhost' || host.isEmpty) {
         return "http://127.0.0.1:8000";
       }
+      if (host.endsWith('github.io')) {
+        return "https://interviewiq-backend-production.up.railway.app";
+      }
       // When opened from a phone over LAN IP or HTTPS tunnel, route API calls
       // through the unified reverse proxy under /api on the same origin.
       return "${Uri.base.origin}/api";

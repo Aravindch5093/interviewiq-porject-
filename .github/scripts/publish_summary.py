@@ -124,9 +124,10 @@ def main() -> None:
     ]
     if deploy_url:
         lines.extend([
-            "## Live Deployment Link",
+            "## Live Deployment Links",
             "",
-            f"- **Web App Deployment URL:** [{deploy_url}]({deploy_url})",
+            f"- **Web App Deployment URL (GitHub Pages):** [{deploy_url}]({deploy_url})",
+            "- **Backend API Deployment URL (Railway):** [https://interviewiq-backend-production.up.railway.app](https://interviewiq-backend-production.up.railway.app) (`/health`)",
             "",
         ])
 

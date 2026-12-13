@@ -88,8 +88,9 @@ flutter run --dart-define=API_BASE_URL=https://api.yourdomain.com
 ## Live Deployment & Tech Stack
 
 ### Deployment Links
-- **Live Web App (GitHub Pages):** https://aravindch5093.github.io/interviewiq-porject-/
-- **Backend API (Railway Config Ready):** See [backend/railway.json](backend/railway.json) and [backend/Dockerfile](backend/Dockerfile) (`railway login` -> `railway up` -> `railway domain`)
+- **Live Backend API (Railway):** https://interviewiq-backend-production.up.railway.app (`GET /health`)
+- **Live Web App (GitHub Pages -> connected to Railway API):** https://aravindch5093.github.io/interviewiq-porject-/
+- **Direct Connected Link:** https://aravindch5093.github.io/interviewiq-porject-/?api=https://interviewiq-backend-production.up.railway.app
 
 ### Overall Tech Stack
 - **Frontend (Android, Web PWA, Desktop):** Flutter `3.41.7`, Dart `3.11.5`, `http`, `flutter_tts`, `flutter_sound`, `file_picker`, `shared_preferences`, `flutter_secure_storage`

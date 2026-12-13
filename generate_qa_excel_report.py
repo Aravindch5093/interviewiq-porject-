@@ -256,6 +256,10 @@ def main() -> None:
         [("Appium Mobile E2E Suite (Separate Node.js Folder)", 1)],
         [("appium-mobile-tests/src/mobile.e2e.js", 3), (10, 8), (0, 8), (0, 8), ("PENDING EMULATOR", 6)],
         [("Note: adb devices detected 0 attached devices/emulators; boot Pixel_6 AVD and run npm test in appium-mobile-tests/.", 0)],
+        [("", 0)],
+        [("Live Deployment Links", 1)],
+        [("Live Backend API (Railway)", 3), ("https://interviewiq-backend-production.up.railway.app", 0), ("Health Verified (/health)", 4)],
+        [("Live Web App (GitHub Pages)", 3), ("https://aravindch5093.github.io/interviewiq-porject-/", 0), ("Flutter Web PWA", 4)],
     ]
 
     # Sheet 2: Load Test Breakdown

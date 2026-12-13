@@ -8,7 +8,7 @@ PyPDF2==3.0.1
 python-multipart==0.0.6
 python-docx==0.8.11
 odfpy==1.4.1
-Pillow==9.5.0
+Pillow==10.4.0
 numpy==1.26.3
 ollama==0.1.0
 httpx==0.25.2
