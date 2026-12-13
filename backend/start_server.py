@@ -46,6 +46,24 @@ def _fallback_ollama_chat(**kwargs):
         prompt = str(msgs[0].get("content", ""))
     lower = prompt.lower()
 
+    if "placement mcqs" in lower or "ans: <a/b/c/d>" in lower:
+        bank = [
+            ("What is the time complexity of binary search on a sorted array?", "O(n)", "O(log n)", "O(n log n)", "O(1)", "B", "Binary search halves the search range each step."),
+            ("Which HTTP method is idempotent and used to replace a resource?", "POST", "PUT", "CONNECT", "PATCH", "B", "PUT replaces the target resource idempotently."),
+            ("Which SQL clause filters grouped rows after aggregation?", "WHERE", "HAVING", "ORDER BY", "GROUP BY", "B", "HAVING filters groups created by GROUP BY."),
+            ("In Python, which data type is immutable?", "list", "dict", "set", "tuple", "D", "Tuples cannot be modified after creation."),
+            ("Which data structure follows LIFO order?", "Queue", "Stack", "Heap", "Graph", "B", "A stack pops the most recently pushed element."),
+            ("What does ACID 'I' stand for in databases?", "Integrity", "Isolation", "Indexing", "Inheritance", "B", "Isolation keeps concurrent transactions independent."),
+            ("Which protocol operates at the Transport layer with guaranteed delivery?", "UDP", "TCP", "ICMP", "ARP", "B", "TCP provides reliable ordered byte streams."),
+            ("What is the average lookup time in a balanced hash table?", "O(1)", "O(log n)", "O(n)", "O(n^2)", "A", "Hashing maps keys directly to buckets in O(1)."),
+            ("Which OOP principle hides internal state behind a public interface?", "Inheritance", "Encapsulation", "Polymorphism", "Overloading", "B", "Encapsulation bundles data and controls access."),
+            ("Which REST status code indicates an unauthenticated request?", "200", "401", "404", "500", "B", "HTTP 401 means authentication is required."),
+        ]
+        lines = []
+        for idx, (q, a, b, c, d, ans, exp) in enumerate(bank, start=1):
+            lines.append(f"{idx}. Q: {q}\nA: {a}\nB: {b}\nC: {c}\nD: {d}\nANS: {ans}\nEXP: {exp}")
+        return {"message": {"content": "\n\n".join(lines)}}
+
     if "multiple-choice" in lower or "json format" in lower:
         items = [
             {
@@ -59,12 +77,20 @@ def _fallback_ollama_chat(**kwargs):
         ]
         return {"message": {"content": json.dumps(items)}}
 
-    if "numbered list" in lower:
-        lines = [
-            f"{i + 1}. Walk through a challenging technical problem you solved end-to-end ({i + 1})."
-            for i in range(10)
+    if "numbered" in lower:
+        qs = [
+            "1. Walk through a challenging backend or system architecture problem you solved end-to-end.",
+            "2. How do you debug and optimize a slow database query or API endpoint in production?",
+            "3. Explain how authentication and authorization work in a REST API using JWT.",
+            "4. Describe a situation where you disagreed with a teammate's technical approach and how you resolved it.",
+            "5. How would you design a scalable caching layer for high-read endpoints?",
+            "6. Explain the difference between synchronous and asynchronous execution in your primary stack.",
+            "7. How do you ensure code quality, automated testing, and reliability before deploying changes?",
+            "8. Tell me about a production bug you uncovered under time pressure and what you changed afterward.",
+            "9. How do you trade off latency, consistency, and fault tolerance in distributed services?",
+            "10. Which project on your resume are you most proud of, and what would you improve if rebuilding it today?",
         ]
-        return {"message": {"content": "\n".join(lines)}}
+        return {"message": {"content": "\n".join(qs)}}
 
     return {
         "message": {
