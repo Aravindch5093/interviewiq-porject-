@@ -185,14 +185,11 @@ jobs:
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: warn
 
-  deploy:
-    name: Deploy Web App & Publish Live Deployment Link
+  build-pages:
+    name: Build Flutter Web for GitHub Pages
     needs: qa-300-tests
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - name: Checkout repository
@@ -209,18 +206,26 @@ jobs:
         run: |
           flutter pub get
           flutter build web --no-pub --base-href "/${{ github.event.repository.name }}/"
+          touch build/web/.nojekyll
 
       - name: Configure GitHub Pages
-        id: pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
 
+  deploy:
+    name: Deploy Web App & Publish Live Deployment Link
+    needs: build-pages
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
