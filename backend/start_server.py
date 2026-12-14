@@ -248,24 +248,26 @@ def _patch_smtp_and_fast_routes(main) -> None:
 
     def _safe_send_otp_email(recipient_email: str, otp: str, purpose: str) -> None:
         normalized = recipient_email.strip().lower()
-        _LAST_DEV_OTP[normalized] = otp
+        _LAST_DEV_OTP.pop(normalized, None)
         if main.SMTP_EMAIL and main.SMTP_PASSWORD:
             try:
-                with socket.create_connection((main.SMTP_HOST, main.SMTP_PORT), timeout=2.5):
+                with socket.create_connection((main.SMTP_HOST, main.SMTP_PORT), timeout=4.0):
                     pass
                 real_send_otp(recipient_email, otp, purpose)
                 print(
-                    f"[OTP Sent] {purpose} email sent via {main.SMTP_HOST} to {normalized} (OTP={otp})",
+                    f"[OTP Sent] {purpose} email sent via {main.SMTP_HOST} to {normalized}",
                     flush=True,
                 )
                 return
             except Exception as exc:
+                _LAST_DEV_OTP[normalized] = otp
                 print(
                     f"[OTP Fallback] SMTP ({main.SMTP_HOST}:{main.SMTP_PORT}) unavailable ({exc}). "
                     f"{purpose} OTP for {normalized} = {otp}",
                     flush=True,
                 )
         else:
+            _LAST_DEV_OTP[normalized] = otp
             print(
                 f"[OTP Fallback] SMTP not configured. {purpose} OTP for {normalized} = {otp}",
                 flush=True,
