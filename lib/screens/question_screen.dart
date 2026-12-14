@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'dart:async';
 import '../config/api_config.dart';
 import '../services/auth_service.dart';
+import '../services/web_recorder.dart';
 
 class QuestionScreen extends StatefulWidget {
   final String company;
@@ -43,10 +44,20 @@ class _QuestionScreenState extends State<QuestionScreen> {
 
   FlutterSoundRecorder recorder = FlutterSoundRecorder();
   bool isRecording = false;
+  bool isAnalyzing = false;
+  int recordSeconds = 0;
+  String liveTranscript = "";
+  Timer? _recordTimer;
   String? audioPath;
 
   List<int> scores = [];
   int totalFillers = 0;
+
+  String _formatTimer(int totalSeconds) {
+    final mins = (totalSeconds ~/ 60).toString().padLeft(2, '0');
+    final secs = (totalSeconds % 60).toString().padLeft(2, '0');
+    return "$mins:$secs";
+  }
 
   @override
   void initState() {
@@ -212,16 +223,44 @@ class _QuestionScreenState extends State<QuestionScreen> {
     return status.isGranted;
   }
 
+  void _startRecordTimer() {
+    _recordTimer?.cancel();
+    _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || !isRecording) return;
+      setState(() {
+        recordSeconds++;
+        if (kIsWeb) {
+          final latest = WebAudioRecorder.getLiveTranscript();
+          if (latest.isNotEmpty) {
+            liveTranscript = latest;
+          }
+        }
+      });
+    });
+  }
+
   Future<void> startRecording() async {
+    if (isAnalyzing) return;
+    _speakGen++;
+    try {
+      await tts.stop();
+    } catch (_) {}
+
     if (kIsWeb) {
+      final err = await WebAudioRecorder.start();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Voice recording analysis runs natively on Android/Mobile. Use Next to continue or run on Android Emulator.',
-          ),
-        ),
-      );
+      if (err != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(err)),
+        );
+        return;
+      }
+      setState(() {
+        isRecording = true;
+        recordSeconds = 0;
+        liveTranscript = "";
+      });
+      _startRecordTimer();
       return;
     }
 
@@ -251,24 +290,118 @@ class _QuestionScreenState extends State<QuestionScreen> {
 
     setState(() {
       isRecording = true;
+      recordSeconds = 0;
+      liveTranscript = "";
     });
+    _startRecordTimer();
   }
 
   Future<void> stopRecording() async {
+    _recordTimer?.cancel();
+    final elapsedSeconds = recordSeconds;
+
+    if (kIsWeb) {
+      if (!mounted) return;
+      setState(() {
+        isRecording = false;
+        isAnalyzing = true;
+      });
+      final recorded = await WebAudioRecorder.stop();
+      if (!mounted) return;
+      if (!recorded.ok || recorded.bytes == null || recorded.bytes!.isEmpty) {
+        setState(() {
+          isAnalyzing = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(recorded.error ?? "No audio captured.")),
+        );
+        return;
+      }
+      await _uploadAudioForAnalysis(
+        filePart: http.MultipartFile.fromBytes(
+          'file',
+          recorded.bytes!,
+          filename: 'answer.${recorded.ext}',
+        ),
+        transcript: recorded.transcript,
+        durationSeconds: recorded.durationSeconds > 0
+            ? recorded.durationSeconds
+            : elapsedSeconds.toDouble(),
+      );
+      return;
+    }
+
     await recorder.stopRecorder();
 
     if (!mounted) return;
 
     setState(() {
       isRecording = false;
+      isAnalyzing = true;
     });
 
-    await sendAudio();
+    if (audioPath != null) {
+      await _uploadAudioForAnalysis(
+        filePart: await http.MultipartFile.fromPath('file', audioPath!),
+        durationSeconds: elapsedSeconds.toDouble(),
+      );
+    } else if (mounted) {
+      setState(() {
+        isAnalyzing = false;
+      });
+    }
   }
 
-  Future<void> sendAudio() async {
-    if (audioPath == null) return;
+  Future<void> _openTypeAnswerDialog() async {
+    if (isRecording || isAnalyzing) return;
+    final ctrl = TextEditingController();
+    final submitted = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Type Your Answer"),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 5,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: "Write your interview response here...",
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("Cancel"),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text("Analyze Answer"),
+          ),
+        ],
+      ),
+    );
 
+    if (submitted == null || submitted.isEmpty || !mounted) return;
+    setState(() {
+      isAnalyzing = true;
+    });
+    final words = submitted.split(RegExp(r'\s+')).length;
+    await _uploadAudioForAnalysis(
+      filePart: http.MultipartFile.fromBytes(
+        'file',
+        utf8.encode('RIFFtext'),
+        filename: 'typed.txt',
+      ),
+      transcript: submitted,
+      durationSeconds: (words * 0.45).clamp(4.0, 60.0),
+    );
+  }
+
+  Future<void> _uploadAudioForAnalysis({
+    required http.MultipartFile filePart,
+    String transcript = "",
+    double durationSeconds = 0,
+  }) async {
     try {
       var request = http.MultipartRequest(
         'POST',
@@ -278,9 +411,18 @@ class _QuestionScreenState extends State<QuestionScreen> {
       final authHeaders = await AuthService.getAuthHeaders(jsonContent: false);
       request.headers.addAll(authHeaders);
 
-      request.files.add(await http.MultipartFile.fromPath('file', audioPath!));
+      request.files.add(filePart);
+      if (transcript.trim().isNotEmpty) {
+        request.fields['transcript'] = transcript.trim();
+      }
+      if (durationSeconds > 0) {
+        request.fields['duration_seconds'] = durationSeconds.toStringAsFixed(1);
+      }
+      if (questions.isNotEmpty && currentIndex < questions.length) {
+        request.fields['question'] = questions[currentIndex];
+      }
 
-      var response = await request.send();
+      var response = await request.send().timeout(const Duration(seconds: 60));
 
       var res = await response.stream.bytesToString();
 
@@ -297,24 +439,57 @@ class _QuestionScreenState extends State<QuestionScreen> {
       if (!mounted) return;
 
       final confidence = (data["confidence_score"] as num?)?.toInt() ?? 0;
-
       final fillerWords = (data["filler_words"] as num?)?.toInt() ?? 0;
+      final recognizedText = (data["transcript"]?.toString() ?? "").trim();
 
       scores.add(confidence);
-
       totalFillers += fillerWords;
+
+      setState(() {
+        isAnalyzing = false;
+      });
 
       showDialog(
         context: context,
         builder: (_) => AlertDialog(
           title: const Text("AI Feedback"),
           content: SingleChildScrollView(
-            child: Text(data["ai_feedback"] ?? "No feedback available."),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  "Confidence: $confidence/100   •   Fillers: $fillerWords",
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                if (recognizedText.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  const Text(
+                    "Your Answer:",
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(recognizedText),
+                ],
+                const SizedBox(height: 10),
+                Text(data["ai_feedback"] ?? "No feedback available."),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text("OK"),
+            ),
+          ],
         ),
       );
     } catch (e) {
       if (!mounted) return;
+
+      setState(() {
+        isAnalyzing = false;
+      });
 
       ScaffoldMessenger.of(
         context,
@@ -590,23 +765,85 @@ class _QuestionScreenState extends State<QuestionScreen> {
               const SizedBox(height: 30),
 
               GestureDetector(
-                onTap: () {
-                  isRecording ? stopRecording() : startRecording();
-                },
+                onTap: isAnalyzing
+                    ? null
+                    : () {
+                        isRecording ? stopRecording() : startRecording();
+                      },
 
                 child: CircleAvatar(
                   radius: 45,
 
-                  backgroundColor: isRecording ? Colors.red : Colors.indigo,
+                  backgroundColor: isRecording
+                      ? Colors.red
+                      : (isAnalyzing ? Colors.indigo.shade300 : Colors.indigo),
 
-                  child: Icon(
-                    isRecording ? Icons.stop : Icons.mic,
-
-                    color: Colors.white,
-                    size: 30,
-                  ),
+                  child: isAnalyzing
+                      ? const CircularProgressIndicator(color: Colors.white)
+                      : Icon(
+                          isRecording ? Icons.stop : Icons.mic,
+                          color: Colors.white,
+                          size: 32,
+                        ),
                 ),
               ),
+
+              const SizedBox(height: 14),
+
+              if (isRecording) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.red.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.redAccent),
+                  ),
+                  child: Text(
+                    "● Recording ${_formatTimer(recordSeconds)} — Tap Stop when finished",
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                if (liveTranscript.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child: Text(
+                      liveTranscript,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                  ),
+                ],
+              ] else if (isAnalyzing) ...[
+                const Text(
+                  "Analyzing your answer...",
+                  style: TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+              ] else ...[
+                const Text(
+                  "Tap the mic to record your answer",
+                  style: TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+                const SizedBox(height: 4),
+                TextButton(
+                  onPressed: _openTypeAnswerDialog,
+                  child: const Text(
+                    "Or type your answer",
+                    style: TextStyle(color: Colors.lightBlueAccent, fontSize: 13),
+                  ),
+                ),
+              ],
 
               const Spacer(),
 
@@ -649,7 +886,10 @@ class _QuestionScreenState extends State<QuestionScreen> {
 
   @override
   void dispose() {
-    if (!kIsWeb) {
+    _recordTimer?.cancel();
+    if (kIsWeb) {
+      WebAudioRecorder.cancel();
+    } else {
       recorder.closeRecorder();
     }
     tts.stop();

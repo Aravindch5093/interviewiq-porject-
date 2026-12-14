@@ -23,6 +23,191 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <script>
+    (function () {
+      let mediaRecorder = null;
+      let mediaStream = null;
+      let chunks = [];
+      let recognition = null;
+      let finalTranscript = '';
+      let interimTranscript = '';
+      let startedAt = 0;
+      let activeMimeType = 'audio/webm';
+
+      function pickMimeType() {
+        if (typeof MediaRecorder === 'undefined') return '';
+        const candidates = [
+          'audio/mp4',
+          'audio/webm;codecs=opus',
+          'audio/webm',
+          'audio/ogg;codecs=opus',
+        ];
+        for (const type of candidates) {
+          try {
+            if (MediaRecorder.isTypeSupported(type)) return type;
+          } catch (_) {}
+        }
+        return '';
+      }
+
+      function blobToBase64(blob) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const result = String(reader.result || '');
+            const idx = result.indexOf(',');
+            resolve(idx >= 0 ? result.slice(idx + 1) : result);
+          };
+          reader.onerror = () => reject(new Error('Failed to read recorded audio.'));
+          reader.readAsDataURL(blob);
+        });
+      }
+
+      window.interviewIQRecorder = {
+        start: async function () {
+          try {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+              return JSON.stringify({
+                ok: false,
+                error: 'Microphone recording is not supported in this browser. Make sure you opened via HTTPS.',
+              });
+            }
+            chunks = [];
+            finalTranscript = '';
+            interimTranscript = '';
+
+            mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const chosenMime = pickMimeType();
+            mediaRecorder = chosenMime
+              ? new MediaRecorder(mediaStream, { mimeType: chosenMime })
+              : new MediaRecorder(mediaStream);
+            activeMimeType = mediaRecorder.mimeType || chosenMime || 'audio/webm';
+
+            mediaRecorder.ondataavailable = (e) => {
+              if (e.data && e.data.size > 0) chunks.push(e.data);
+            };
+            mediaRecorder.start(250);
+            startedAt = Date.now();
+
+            const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (SpeechRec) {
+              try {
+                recognition = new SpeechRec();
+                recognition.continuous = true;
+                recognition.interimResults = true;
+                recognition.lang = 'en-US';
+                recognition.onresult = (event) => {
+                  let f = '';
+                  let interim = '';
+                  for (let i = 0; i < event.results.length; i++) {
+                    const seg = event.results[i][0]?.transcript || '';
+                    if (event.results[i].isFinal) {
+                      f += seg + ' ';
+                    } else {
+                      interim += seg + ' ';
+                    }
+                  }
+                  finalTranscript = f.trim();
+                  interimTranscript = interim.trim();
+                };
+                recognition.onerror = () => {};
+                recognition.start();
+              } catch (_) {
+                recognition = null;
+              }
+            }
+
+            return JSON.stringify({ ok: true });
+          } catch (err) {
+            if (mediaStream) {
+              mediaStream.getTracks().forEach((t) => t.stop());
+              mediaStream = null;
+            }
+            return JSON.stringify({
+              ok: false,
+              error: (err && err.message) ? err.message : 'Microphone permission denied.',
+            });
+          }
+        },
+
+        getLiveTranscript: function () {
+          return (finalTranscript + ' ' + interimTranscript).trim();
+        },
+
+        stop: function () {
+          return new Promise(async (resolve) => {
+            const durationSeconds = startedAt ? Math.max(0.5, (Date.now() - startedAt) / 1000) : 0;
+            try {
+              if (recognition) {
+                try { recognition.stop(); } catch (_) {}
+              }
+              const transcript = (finalTranscript + ' ' + interimTranscript).trim();
+
+              if (!mediaRecorder || mediaRecorder.state === 'inactive') {
+                if (mediaStream) {
+                  mediaStream.getTracks().forEach((t) => t.stop());
+                  mediaStream = null;
+                }
+                resolve(JSON.stringify({ ok: false, error: 'No active recording.' }));
+                return;
+              }
+
+              mediaRecorder.onstop = async () => {
+                try {
+                  const blob = new Blob(chunks, { type: activeMimeType });
+                  const base64 = await blobToBase64(blob);
+                  const ext = activeMimeType.includes('mp4') ? 'm4a' : (activeMimeType.includes('ogg') ? 'ogg' : 'webm');
+                  resolve(JSON.stringify({
+                    ok: true,
+                    base64,
+                    mimeType: activeMimeType,
+                    ext,
+                    durationSeconds: Number(durationSeconds.toFixed(2)),
+                    transcript,
+                  }));
+                } catch (err) {
+                  resolve(JSON.stringify({
+                    ok: false,
+                    error: (err && err.message) ? err.message : 'Failed to finalize recording.',
+                  }));
+                } finally {
+                  if (mediaStream) {
+                    mediaStream.getTracks().forEach((t) => t.stop());
+                    mediaStream = null;
+                  }
+                  mediaRecorder = null;
+                  recognition = null;
+                }
+              };
+
+              mediaRecorder.stop();
+            } catch (err) {
+              if (mediaStream) {
+                mediaStream.getTracks().forEach((t) => t.stop());
+                mediaStream = null;
+              }
+              resolve(JSON.stringify({
+                ok: false,
+                error: (err && err.message) ? err.message : 'Failed to stop recording.',
+              }));
+            }
+          });
+        },
+
+        cancel: function () {
+          try { if (recognition) recognition.stop(); } catch (_) {}
+          try { if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop(); } catch (_) {}
+          if (mediaStream) {
+            mediaStream.getTracks().forEach((t) => t.stop());
+            mediaStream = null;
+          }
+          mediaRecorder = null;
+          recognition = null;
+          chunks = [];
+        },
+      };
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

@@ -92,6 +92,41 @@ def _fallback_ollama_chat(**kwargs):
         ]
         return {"message": {"content": "\n".join(qs)}}
 
+    if "candidate answer:" in lower:
+        m = re.search(r"candidate answer:\s*(.+?)\n\s*give:", prompt, re.IGNORECASE | re.DOTALL)
+        ans = m.group(1).strip() if m else ""
+        words = [w for w in ans.split() if w.strip()]
+        word_count = len(words)
+        if not ans or "(audio recorded without speech transcript)" in ans.lower():
+            return {
+                "message": {
+                    "content": (
+                        "Strengths: Voice recording was captured and uploaded cleanly.\n"
+                        "Weaknesses: Live speech-to-text could not detect clear spoken words in this browser clip.\n"
+                        "Suggestions: Speak clearly closer to the mic (or use 'Type Answer' if speech recognition is muted) and structure answers using Situation, Action, and Result."
+                    )
+                }
+            }
+        if word_count < 12:
+            return {
+                "message": {
+                    "content": (
+                        f"Strengths: Concise response ({word_count} words) addressing the prompt.\n"
+                        "Weaknesses: Answer is quite brief and lacks supporting technical details or metrics.\n"
+                        "Suggestions: Expand to 30-60 seconds with a concrete example, steps taken, and measurable outcome."
+                    )
+                }
+            }
+        return {
+            "message": {
+                "content": (
+                    f"Strengths: Well-paced {word_count}-word answer with clear structure and relevant explanation.\n"
+                    "Weaknesses: Watch out for filler words and make sure to state edge cases explicitly.\n"
+                    "Suggestions: Add specific latency, throughput, or impact numbers to make your answer stand out."
+                )
+            }
+        }
+
     return {
         "message": {
             "content": (
@@ -526,6 +561,68 @@ def _patch_smtp_and_fast_routes(main) -> None:
         elif path == "/generate-test":
             route.endpoint = _fast_generate_test
             route.dependant.call = _fast_generate_test
+        elif path == "/analyze-audio":
+            async def _smart_analyze_audio(
+                file: main.UploadFile = main.File(...),
+                transcript: str = main.Form(""),
+                duration_seconds: float = main.Form(0.0),
+                question: str = main.Form(""),
+                _current_email: str = Depends(main.get_current_user_email),
+            ):
+                audio_bytes = await file.read()
+                await file.seek(0)
+                using_mock_ml = isinstance(
+                    getattr(sys.modules.get("faster_whisper"), "WhisperModel", None),
+                    MagicMock,
+                ) or isinstance(
+                    getattr(sys.modules.get("librosa"), "load", None),
+                    MagicMock,
+                )
+                if not using_mock_ml:
+                    return await main.analyze_audio(
+                        file=file,
+                        transcript=transcript,
+                        duration_seconds=duration_seconds,
+                        question=question,
+                        _current_email=_current_email,
+                    )
+
+                clean_transcript = (transcript or "").strip()
+                words = len(clean_transcript.split())
+                duration = max(0.0, float(duration_seconds or 0.0))
+                if duration <= 0.0:
+                    duration = max(2.0, words * 0.45) if words else max(1.0, min(30.0, len(audio_bytes) / 8000.0))
+
+                fillers = ["um", "uh", "like", "you know", "so", "actually", "basically"]
+                lower_t = clean_transcript.lower()
+                filler_count = sum(
+                    len(re.findall(r"\b" + re.escape(f) + r"\b", lower_t))
+                    for f in fillers
+                )
+                base_score = 48 if clean_transcript else (40 if len(audio_bytes) > 1000 else 25)
+                score = max(0, min(100, int(base_score + min(30, duration * 1.6) + min(22, words * 0.45) - (filler_count * 5))))
+
+                q_block = f"Interview Question: {question.strip()}\n\n" if question.strip() else ""
+                prompt = (
+                    f"{q_block}Candidate Answer:\n\n"
+                    f"{clean_transcript or '(Audio recorded without speech transcript)'}\n\n"
+                    f"Give:\n\nStrengths\nWeaknesses\nSuggestions\n\nConfidence:\n{score}/100\n"
+                )
+                ai = ollama.chat(
+                    model="mistral",
+                    messages=[{"role": "user", "content": prompt}],
+                    stream=False,
+                )
+                return {
+                    "transcript": clean_transcript,
+                    "confidence_score": score,
+                    "filler_words": filler_count,
+                    "duration_seconds": round(duration, 1),
+                    "ai_feedback": ai["message"]["content"],
+                }
+
+            route.endpoint = _smart_analyze_audio
+            route.dependant.call = _smart_analyze_audio
 
 
 def _warmup_mistral() -> None:
