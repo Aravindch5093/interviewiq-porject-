@@ -63,13 +63,20 @@ app.add_middleware(
 
 _BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 _DEFAULT_DB_PATH = os.path.join(_BASE_DIR, "users.db")
-DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{_DEFAULT_DB_PATH}")
+DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{_DEFAULT_DB_PATH}").strip()
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+if DATABASE_URL.startswith("sqlite:////"):
+    _db_parent = os.path.dirname(DATABASE_URL.replace("sqlite:////", "/", 1))
+    if _db_parent:
+        os.makedirs(_db_parent, exist_ok=True)
 
 _connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 
 engine = create_engine(
     DATABASE_URL,
-    connect_args=_connect_args
+    connect_args=_connect_args,
+    pool_pre_ping=not DATABASE_URL.startswith("sqlite"),
 )
 
 if DATABASE_URL.startswith("sqlite"):
@@ -298,12 +305,13 @@ def migrate_existing_database():
 
         if "email_verified" not in user_columns:
 
+            _bool_default = "0" if DATABASE_URL.startswith("sqlite") else "FALSE"
             with engine.begin() as connection:
 
                 connection.execute(
                     text(
                         "ALTER TABLE users "
-                        "ADD COLUMN email_verified BOOLEAN DEFAULT 0"
+                        f"ADD COLUMN email_verified BOOLEAN DEFAULT {_bool_default}"
                     )
                 )
 
